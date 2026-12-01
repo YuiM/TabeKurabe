@@ -203,3 +203,4 @@ footer a { color: inherit; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .results .empty { grid-column: 1 / -1; }
+[tabindex="-1"]:focus { outline: none; }

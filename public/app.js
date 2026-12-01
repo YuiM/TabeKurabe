@@ -200,7 +200,11 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
   $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, body, links));
   // 投票ページでは「共有」でこのページのリンクを送る。共有リンク（?ids=）を開いた人には出さない
   $("compare-share").hidden = shared && !poll;
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+    // Safari は最初のボタンに選択を移して枠線を出すため、見出しに移す（読み上げも見出しから始まる）
+    $("compare-title").focus();
+  }
 }
 
 // 候補は保存した時点の情報なので、開くたびに最新の営業状態などを取り直す
@@ -412,9 +416,20 @@ function renderMap() {
     const here = [Number(position.lat), Number(position.lng)];
     L.circleMarker(here, { pane: "here", radius: 9, weight: 3, color: "#fff", fillColor: "#1a73e8", fillOpacity: 1 })
       .bindTooltip("現在地", { permanent: true, direction: "top", offset: [0, -8], pane: "here" }).addTo(markerLayer);
-    points.push(here);
   }
-  if (points.length) map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
+  const focus = focusPoints(points);
+  if (position) focus.push([Number(position.lat), Number(position.lng)]);
+  if (focus.length) map.fitBounds(focus, { padding: [24, 24], maxZoom: 17 });
+}
+
+// 離れた数軒に引っ張られて縮尺が広くなりすぎないよう、店が集まっている範囲（中心から近い8割）に合わせる
+function focusPoints(points) {
+  if (points.length < 5) return [...points];
+  const mid = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const center = [mid(points.map((p) => p[0])), mid(points.map((p) => p[1]))];
+  const d = (p) => Math.hypot(p[0] - center[0], (p[1] - center[1]) * Math.cos((center[0] * Math.PI) / 180));
+  const sorted = [...points].sort((a, b) => d(a) - d(b));
+  return sorted.slice(0, Math.max(5, Math.ceil(points.length * 0.8)));
 }
 
 // ---- 検索 ----
@@ -447,6 +462,11 @@ async function search({ more = false, collapse = false } = {}) {
     currentParams.delete("page");
     hideStart();
     rememberSearch(params.get("keyword"));
+    // 再読み込みや共有で同じ検索を開けるよう、キーワードを URL に残す（現在地は個人情報なので残さない）
+    if (!new URLSearchParams(location.search).get("poll")) {
+      const kw = params.get("keyword");
+      history.replaceState(null, "", kw && !position ? `/?q=${encodeURIComponent(kw)}` : "/");
+    }
     // スマホでは検索したら条件を畳み、結果を広く見せる（条件チップを続けて選んでいる間は畳まない）
     if (collapse && narrow.matches) setOptionsOpen(false);
     $("summary").textContent = "検索中…";
@@ -579,6 +599,7 @@ updateOptionsCount();
 const qs = new URLSearchParams(location.search);
 if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
 else if (qs.get("ids")) ready.then(() => loadShared(qs.get("ids")));
+else if (qs.get("q")) { $("keyword").value = qs.get("q").slice(0, 100); ready.then(() => search({ collapse: true })); }
 
 // ホーム画面に追加して使えるように（PWA）。電波が弱いときも画面を開ける
 if ("serviceWorker" in navigator) {
