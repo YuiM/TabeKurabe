@@ -54,3 +54,33 @@ export function createAreaResolver({ apiKey, fetch = globalThis.fetch, clock = (
     return { area: null, keyword };
   };
 }
+
+// 入力途中の語から、エリア名の候補を返す（例：「天」→ 天神・天神橋筋六丁目…）
+export function createAreaSuggester({ apiKey, fetch = globalThis.fetch, clock = () => Date.now() }) {
+  const cache = new Map();
+  return async function suggest(word) {
+    const hit = cache.get(word);
+    if (hit && hit.expires > clock()) return hit.list;
+    const [middle, small] = await Promise.all([
+      lookup("middle_area", word, { apiKey, fetch }).catch(() => []),
+      lookup("small_area", word, { apiKey, fetch }).catch(() => []),
+    ]);
+    const seen = new Set();
+    const list = [];
+    // 語で始まる名前を先に、中エリア → 小エリアの順
+    const ranked = [...middle, ...small].sort((a, b) => Number(!a.name.startsWith(word)) - Number(!b.name.startsWith(word)));
+    for (const a of ranked) {
+      // 「天神・西中洲・春吉」のような中エリア名は、最初の地名だけを候補にする
+      const name = a.name.split("・")[0];
+      const pref = a.large_area?.name ?? null;
+      const k = `${name}|${pref}`;
+      if (seen.has(k) || !name.includes(word)) continue;
+      seen.add(k);
+      list.push({ name, pref });
+      if (list.length >= 8) break;
+    }
+    if (cache.size > 1000) cache.clear();
+    cache.set(word, { list, expires: clock() + DAY });
+    return list;
+  };
+}

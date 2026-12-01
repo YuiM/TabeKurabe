@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 食べくらべ API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     グルメ検索と、共有した候補への投票の API。
     書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
@@ -21,7 +21,7 @@ paths:
         - { name: lat, in: query, schema: { type: number }, example: 35.6595 }
         - { name: lng, in: query, schema: { type: number }, example: 139.7005 }
         - { name: radius, in: query, schema: { type: integer, minimum: 1, maximum: 50000 }, example: 1000 }
-        - { name: sort, in: query, schema: { type: string, enum: [recommend, rating, sources, distance] }, example: recommend }
+        - { name: sort, in: query, schema: { type: string, enum: [recommend, rating, sources, distance, budget] }, example: recommend }
         - { name: filters, in: query, description: カンマ区切り, schema: { type: string }, example: private_room }
         - { name: budget_max, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 4000 }
         - { name: ids, in: query, description: カンマ区切りの店舗ID（20件まで）, schema: { type: string }, example: demo-hp-0 }
@@ -30,6 +30,15 @@ paths:
         - { name: page, in: query, description: 2以降で続きを取得（100件ずつ、10ページまで）, schema: { type: integer, minimum: 1, maximum: 10 }, example: 1 }
       responses:
         "200": { description: 検索結果 }
+        "400": { description: 入力エラー }
+        "429": { description: 回数制限 }
+  /api/areas:
+    get:
+      summary: 地名の入力候補（ホットペッパーの中・小エリアから最大8件）
+      parameters:
+        - { name: q, in: query, required: true, description: 21文字以上は候補なし, schema: { type: string, minLength: 1 }, example: 天 }
+      responses:
+        "200": { description: 候補の一覧 }
         "400": { description: 入力エラー }
         "429": { description: 回数制限 }
   /api/polls:

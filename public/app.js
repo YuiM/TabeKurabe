@@ -66,12 +66,106 @@ function renderTray() {
   }
 }
 
+// お知らせ。開いているダイアログ（比較表・マイリスト）の上にも出るよう、使えるときは popover で最前面に出す
 function toast(message) {
   const t = $("toast");
   t.textContent = message;
   t.hidden = false;
+  if (t.showPopover) { try { t.hidePopover(); } catch { /* 出ていない */ } t.showPopover(); }
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 3000);
+  toast.timer = setTimeout(() => {
+    if (t.hidePopover) { try { t.hidePopover(); } catch { /* 出ていない */ } }
+    t.hidden = true;
+  }, 3000);
+}
+
+// ---- マイリスト（行きたい・行った・メモ。この端末のブラウザにだけ保存） ----
+const MYLIST_KEY = "tabekurabe.mylist";
+const MYLIST_MAX = 200;
+const mylist = new Map(readJson(MYLIST_KEY, []).filter((e) => e?.shop?.key).map((e) => [e.shop.key, e]));
+let editing = null, mylistTab = "want";
+
+function saveMylist() {
+  storage.set(MYLIST_KEY, JSON.stringify([...mylist.values()]));
+  $("mylist-count").textContent = mylist.size ? ` ${mylist.size}` : "";
+  for (const btn of document.querySelectorAll("[data-save]")) syncSaveButton(btn);
+  if ($("mylist").open) renderMylist();
+}
+
+function syncSaveButton(btn) {
+  const e = mylist.get(btn.dataset.save);
+  btn.setAttribute("aria-pressed", String(Boolean(e)));
+  btn.textContent = !e ? "♡ 保存" : e.status === "visited" ? "✓ 行った" : "♡ 行きたい";
+}
+
+function saveButton(shop) {
+  const btn = el("button", { type: "button", className: "save" });
+  btn.dataset.save = shop.key;
+  btn.addEventListener("click", () => openSaveDialog(shop));
+  syncSaveButton(btn);
+  return btn;
+}
+
+function openSaveDialog(shop) {
+  editing = shop;
+  const e = mylist.get(shop.key);
+  $("save-shop").textContent = shop.name;
+  for (const r of $("save-form").elements.status) r.checked = r.value === (e?.status ?? "want");
+  $("save-memo").value = e?.memo ?? "";
+  $("save-delete").hidden = !e;
+  $("save-dialog").showModal();
+  $("save-title").focus(); // Safari が最初の選択肢に枠線を出さないよう、見出しに移す
+}
+
+function submitSave(ev) {
+  ev.preventDefault();
+  if (!editing) return;
+  const status = $("save-form").elements.status.value === "visited" ? "visited" : "want";
+  const memo = $("save-memo").value.trim().slice(0, 200);
+  const prev = mylist.get(editing.key);
+  if (!prev && mylist.size >= MYLIST_MAX) { toast(`マイリストは${MYLIST_MAX}店までです`); return; }
+  mylist.set(editing.key, { shop: prev?.shop ?? editing, status, memo, savedAt: prev?.savedAt ?? Date.now(), updatedAt: Date.now() });
+  mylistTab = status; // 一覧を開いているときは、変更した店が見えるタブに移る
+  saveMylist();
+  $("save-dialog").close();
+  toast(status === "visited" ? "「行った」に保存しました" : "「行きたい」に保存しました");
+}
+
+function deleteSaved() {
+  if (!editing) return;
+  mylist.delete(editing.key);
+  saveMylist();
+  $("save-dialog").close();
+  toast("マイリストから削除しました");
+}
+
+function renderMylist() {
+  for (const b of document.querySelectorAll("[data-mytab]")) {
+    const n = [...mylist.values()].filter((e) => e.status === b.dataset.mytab).length;
+    b.setAttribute("aria-pressed", String(b.dataset.mytab === mylistTab));
+    b.textContent = `${b.dataset.mytab === "visited" ? "行った" : "行きたい"}（${n}）`;
+  }
+  const entries = [...mylist.values()].filter((e) => e.status === mylistTab).sort((a, b) => b.updatedAt - a.updatedAt);
+  $("mylist-items").replaceChildren(...(entries.length ? entries.map((e) => {
+    const s = e.shop;
+    return el("li", { className: "my-item" },
+      s.photo ? el("img", { className: "thumb", src: s.photo, alt: "", loading: "lazy" }) : el("div", { className: "thumb empty", ariaHidden: "true", textContent: "🍽" }),
+      el("div", { className: "body" },
+        el("strong", { textContent: s.name }),
+        el("p", { className: "meta", textContent: [s.genre, s.hotpepper?.access || s.address].filter(Boolean).join("・") }),
+        e.memo && el("p", { className: "memo", textContent: e.memo }),
+        el("div", { className: "sites" },
+          el("button", { type: "button", className: "chip", textContent: "編集", onclick: () => openSaveDialog(s) }),
+          pickButton(s), directionsLink(s),
+          s.hotpepper?.url && el("a", { className: "hotpepper", href: s.hotpepper.url, target: "_blank", rel: "noopener noreferrer", textContent: "ホットペッパー" }))),
+    );
+  }) : [el("li", { className: "empty", textContent: mylistTab === "visited" ? "「行った」お店はまだありません。行ったお店はメモを残しておけます" : "気になるお店は「♡ 保存」でここに残せます" })]));
+}
+
+function openMylist() {
+  renderMylist();
+  $("mylist").showModal();
+  $("mylist-title").focus();
 }
 
 // ---- 検索結果のカード ----
@@ -102,9 +196,24 @@ function card(shop) {
         Object.entries(hp.features).filter(([, v]) => v).map(([k]) => el("li", { textContent: filterLabels[k] ?? k }))),
       hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
     ),
-    el("div", { className: "actions" }, pickButton(shop), el("nav", { className: "sites", ariaLabel: `${shop.name}をほかのサイトで見る` }, siteLinks(shop))),
+    el("div", { className: "actions" }, el("div", { className: "row" }, pickButton(shop), saveButton(shop)), el("nav", { className: "sites", ariaLabel: `${shop.name}をほかのサイトで見る` }, siteLinks(shop))),
   );
 }
+
+// 店までの徒歩ルート。iPhone・iPad では Apple マップ、それ以外は Google マップで開く
+const isAppleMobile = !/Android/.test(navigator.userAgent)
+  && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+function directionsUrl(shop) {
+  if (shop.lat == null || shop.lng == null) return null;
+  const at = `${shop.lat},${shop.lng}`;
+  return isAppleMobile
+    ? `https://maps.apple.com/?daddr=${at}&dirflg=w&q=${encodeURIComponent(shop.name)}`
+    : `https://www.google.com/maps/dir/?api=1&destination=${at}&travelmode=walking`;
+}
+const directionsLink = (shop) => {
+  const href = directionsUrl(shop);
+  return href && el("a", { className: "route", href, target: "_blank", rel: "noopener noreferrer", textContent: "道順", title: "この店までの徒歩ルートを地図アプリで開きます" });
+};
 
 function siteLinks(shop) {
   const link = (cls, label, href, isData) => href && el("a", {
@@ -112,6 +221,7 @@ function siteLinks(shop) {
     title: isData ? "このアプリに情報を取り込んでいるサイトの店舗ページ" : "店名で検索した結果を開きます",
   });
   return [
+    directionsLink(shop),
     link("hotpepper", "ホットペッパー", shop.hotpepper?.url, true),
     link("google", "Googleマップ", shop.google?.url, true),
     link("tabelog", "食べログ", shop.links.tabelog),
@@ -418,6 +528,7 @@ function popupContent(shop) {
     el("strong", { textContent: shop.name }),
     el("p", {}, hoursBadge(shop.hours), " ", detail),
     el("div", { className: "links" }, pickButton(shop),
+      directionsLink(shop),
       shop.hotpepper?.url && el("a", { className: "hotpepper data", href: shop.hotpepper.url, target: "_blank", rel: "noopener noreferrer", textContent: "詳しく" })),
   );
 }
@@ -639,6 +750,24 @@ function locate() {
 }
 
 form.addEventListener("submit", (e) => { e.preventDefault(); search({ collapse: true }); });
+
+// 地名の入力候補：最初の語を打っている間だけ、エリア名を候補に出す（日本語の変換中は取りにいかない）
+let suggestTimer = null, lastSuggest = "";
+$("keyword").addEventListener("input", (e) => {
+  if (e.isComposing) return;
+  clearTimeout(suggestTimer);
+  const v = $("keyword").value;
+  const word = v.trim();
+  if (!word || /\s/.test(v) || word.length > 20 || word === lastSuggest) return;
+  suggestTimer = setTimeout(async () => {
+    lastSuggest = word;
+    try {
+      const { areas } = await api(`/api/areas?q=${encodeURIComponent(word)}`);
+      $("area-suggest").replaceChildren(...areas.map((a) => el("option", { value: `${a.name} `, label: a.pref ? `${a.name}（${a.pref}）` : a.name })));
+    } catch { /* 候補が出せなくても検索はできる */ }
+  }, 250);
+});
+$("keyword").addEventListener("compositionend", () => $("keyword").dispatchEvent(new Event("input")));
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
 $("budget").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("party").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
@@ -656,9 +785,17 @@ $("compare").addEventListener("click", (e) => { if (e.target === $("compare")) $
 $("share-form").addEventListener("submit", createPoll);
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
+$("open-mylist").addEventListener("click", openMylist);
+$("mylist-close").addEventListener("click", () => $("mylist").close());
+$("mylist").addEventListener("click", (e) => { if (e.target === $("mylist")) $("mylist").close(); });
+for (const b of document.querySelectorAll("[data-mytab]")) b.addEventListener("click", () => { mylistTab = b.dataset.mytab; renderMylist(); });
+$("save-form").addEventListener("submit", submitSave);
+$("save-cancel").addEventListener("click", () => $("save-dialog").close());
+$("save-delete").addEventListener("click", deleteSaved);
 
 renderTray();
 renderStart();
+saveMylist();
 updateOptionsCount();
 const qs = new URLSearchParams(location.search);
 if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
