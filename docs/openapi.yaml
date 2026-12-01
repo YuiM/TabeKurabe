@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 食べくらべ API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     グルメ検索と、共有した候補への投票の API。
     書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
@@ -26,6 +26,7 @@ paths:
         - { name: budget_max, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 4000 }
         - { name: ids, in: query, description: カンマ区切りの店舗ID（20件まで）, schema: { type: string }, example: demo-hp-0 }
         - { name: open_now, in: query, description: 1 なら営業中の店だけ, schema: { type: string, enum: ["1"] }, example: "1" }
+        - { name: party, in: query, description: 宴会の収容人数がこの人数以上の店, schema: { type: integer, minimum: 2, maximum: 200 }, example: 10 }
         - { name: page, in: query, description: 2以降で続きを取得（100件ずつ、10ページまで）, schema: { type: integer, minimum: 1, maximum: 10 }, example: 1 }
       responses:
         "200": { description: 検索結果 }
@@ -44,6 +45,7 @@ paths:
               properties:
                 title: { type: string, maxLength: 40, example: 金曜の飲み会 }
                 ids: { type: array, maxItems: 6, items: { type: string }, example: [demo-hp-0, demo-hp-1] }
+                voter: { type: string, description: 作った人（幹事）の端末トークン, example: 0123456789abcdef0123456789abcdef }
       responses:
         "201": { description: 作成した投票の ID }
         "400": { description: 入力エラー }
@@ -56,6 +58,24 @@ paths:
       responses:
         "200": { description: 集計 }
         "404": { description: 見つからない・期限切れ }
+  /api/polls/{id}/decision:
+    put:
+      summary: 幹事（投票を作った人）が店を決める。shopId が null なら決定を取り消す。決定後は投票できない
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter]
+              properties:
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                shopId: { type: string, nullable: true, example: demo-hp-0 }
+      responses:
+        "200": { description: 決定後の集計 }
+        "403": { description: 作った人ではない }
   /api/polls/{id}/vote:
     put:
       summary: 投票する・変更する

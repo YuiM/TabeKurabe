@@ -134,3 +134,52 @@ test("同じ検索は5分間キャッシュし、外部 API を呼び直さな�
   await fetch(`${app.base}/api/search?keyword=y`);
   assert.equal(calls, 2);
 });
+
+test("決定：作った人だけが店を決められ、決定後は投票できない", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const OWNER = "c".repeat(32);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { title: "忘年会", ids: ["demo-hp-0", "demo-hp-1"], voter: OWNER }))).json();
+  const view = await (await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": OWNER } })).json();
+  assert.equal(view.isOwner, true);
+  assert.equal(view.decided, null);
+  const other = await (await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": VOTER_A } })).json();
+  assert.equal(other.isOwner, false);
+
+  // 作った人以外は決められない
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0" }))).status, 403);
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: OWNER, shopId: "demo-hp-9" }))).status, 400);
+  const decided = await (await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: OWNER, shopId: "demo-hp-1" }))).json();
+  assert.equal(decided.decided, "demo-hp-1");
+
+  // 決定後は投票・取り消しできない
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_A, name: "a", shopId: "demo-hp-0" }))).status, 409);
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/vote`, json("DELETE", { voter: VOTER_A }))).status, 409);
+  // 決定を取り消すと、また投票できる
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: OWNER, shopId: null }));
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_A, name: "a", shopId: "demo-hp-0" }))).status, 200);
+});
+
+test("決定：作成者のトークンなしで作った投票は誰も決定できない（古い投票）", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0"] }))).json();
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0" }))).status, 403);
+});
+
+test("DB：列を追加する前に作られた DB もそのまま使える", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tk-")), "old.db");
+  const old = new DatabaseSync(file);
+  old.exec("CREATE TABLE polls (id TEXT PRIMARY KEY, title TEXT NOT NULL, shop_ids TEXT NOT NULL, created_at INTEGER NOT NULL)");
+  old.prepare("INSERT INTO polls VALUES (?, ?, ?, ?)").run("AAAAAAAAAAAAAAAA", "旧", '["demo-hp-0"]', Date.now());
+  old.close();
+  const db = openDb(file);
+  const cols = db.prepare("PRAGMA table_info(polls)").all().map((c) => c.name);
+  assert.ok(cols.includes("owner") && cols.includes("decided_shop"));
+  db.close();
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});

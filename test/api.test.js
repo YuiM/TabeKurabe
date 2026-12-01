@@ -175,3 +175,18 @@ test("営業中だけに絞る（open_now=1）", async (t) => {
   assert.deepEqual(open.results.map((r) => r.name), ["夜の店"]);
   assert.equal((await fetch(`${app.base}/api/search?keyword=x&page=11`)).status, 400);
 });
+
+test("人数で絞る：宴会の収容人数をホットペッパーに渡す", async (t) => {
+  const urls = [];
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} });
+    urls.push(new URL(url));
+    return Response.json({ results: { shop: [{ id: "J000000001", name: "宴会場", lat: "33.59", lng: "130.40", party_capacity: "40" }] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=x&party=10`)).json();
+  assert.equal(urls[0].searchParams.get("party_capacity"), "10");
+  assert.equal(body.results[0].hotpepper.partyCapacity, 40);
+  for (const bad of ["1", "201", "2.5", "abc"]) assert.equal((await fetch(`${app.base}/api/search?keyword=x&party=${bad}`)).status, 400, bad);
+});

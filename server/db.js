@@ -25,5 +25,9 @@ export function openDb(file = ":memory:") {
     );
     CREATE INDEX IF NOT EXISTS polls_created_at ON polls(created_at);
   `);
+  // 追加した列（既存の DB にも足す）：幹事（作成者）のトークンのハッシュと、決定した店
+  const cols = new Set(db.prepare("PRAGMA table_info(polls)").all().map((c) => c.name));
+  if (!cols.has("owner")) db.exec("ALTER TABLE polls ADD COLUMN owner TEXT");
+  if (!cols.has("decided_shop")) db.exec("ALTER TABLE polls ADD COLUMN decided_shop TEXT");
   return db;
 }

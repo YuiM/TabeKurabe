@@ -204,3 +204,16 @@ footer a { color: inherit; }
 }
 .results .empty { grid-column: 1 / -1; }
 [tabindex="-1"]:focus { outline: none; }
+
+/* 地図：まとめたマーカー */
+.leaflet-marker-icon.cluster { display: grid; place-items: center; background: #c2410c; color: #fff; font-weight: 800; font-size: .9rem; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: pointer; }
+
+/* 投票：決定 */
+.decided { margin: 0; padding: 10px 14px; background: color-mix(in srgb, var(--open) 15%, var(--card)); border-bottom: 1px solid var(--line); font-weight: 700; }
+.decided[hidden] { display: none; }
+.compare td.chosen { background: color-mix(in srgb, var(--open) 14%, transparent) !important; }
+.compare td.chosen .vote::before { content: "🎉 "; }
+.decide { min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: 999px; border: 1.5px solid var(--open); background: transparent; color: var(--open); }
+.vote:disabled { cursor: default; opacity: 1; }
+.chip.line { color: #fff; background: #04873a; border-color: #04873a; text-decoration: none; font-weight: 700; }
+.facts .party { font-weight: 700; color: var(--accent); }
