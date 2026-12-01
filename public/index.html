@@ -6,6 +6,7 @@
   <title>食べくらべ</title>
   <meta name="description" content="ホットペッパー・Google の店舗情報をまとめて見比べ、食べログ・一休へもすぐ飛べるグルメ検索">
   <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -55,7 +56,14 @@
     </form>
 
     <p id="notice" class="notice" hidden></p>
-    <p id="summary" class="summary" aria-live="polite"></p>
+    <div class="result-head">
+      <p id="summary" class="summary" aria-live="polite"></p>
+      <div class="view-toggle" role="group" aria-label="表示の切り替え" hidden id="view-toggle">
+        <button type="button" class="chip" data-view="list" aria-pressed="true">リスト</button>
+        <button type="button" class="chip" data-view="map" aria-pressed="false">地図</button>
+      </div>
+    </div>
+    <div id="map" class="map" hidden></div>
     <ul id="results" class="results"></ul>
   </main>
 
@@ -79,6 +87,7 @@
   <footer>
     <span id="credit">Powered by <a href="http://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。
   </footer>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script src="app.js" type="module"></script>
 </body>
 </html>

@@ -23,6 +23,7 @@ function saveShortlist() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify([...shortlist.values()])); } catch { /* 無視 */ }
   renderTray();
   for (const btn of document.querySelectorAll("[data-pick]")) syncPickButton(btn);
+  restyleMarkers();
 }
 
 function togglePick(shop) {
@@ -160,11 +161,76 @@ async function loadShared(ids) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? "読み込めませんでした");
     $("summary").textContent = `共有された候補 ${data.results.length}店`;
-    $("results").replaceChildren(...data.results.map(card));
+    showResults(data.results);
     if (data.results.length) openCompare(data.results, { title: "共有された候補をくらべる", shared: true });
   } catch (e) {
     $("summary").textContent = e.message;
   }
+}
+
+// ---- 結果の表示（リスト／地図） ----
+let lastResults = [];
+let view = "list";
+let map = null, markerLayer = null;
+const markers = new Map(); // shop.key → 地図上のマーカー
+const markerStyle = (picked) => ({
+  radius: picked ? 10 : 8, weight: 2, color: "#9a3412", fillColor: picked ? "#c2410c" : "#fdba74", fillOpacity: 0.9,
+});
+function restyleMarkers() {
+  for (const [key, m] of markers) { m.setStyle(markerStyle(shortlist.has(key))); m.setRadius(shortlist.has(key) ? 10 : 8); }
+}
+
+function showResults(results) {
+  lastResults = results;
+  $("results").replaceChildren(...results.map(card));
+  $("view-toggle").hidden = !results.some((r) => r.lat != null);
+  if (view === "map") renderMap();
+}
+
+function setView(next) {
+  view = next;
+  for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  $("map").hidden = view !== "map";
+  $("results").hidden = view === "map";
+  if (view === "map") renderMap();
+}
+
+function popupContent(shop) {
+  const pick = el("button", { type: "button", className: "pick" });
+  pick.dataset.pick = shop.key;
+  pick.addEventListener("click", () => togglePick(shop));
+  syncPickButton(pick);
+  const detail = [shop.genre, shop.hotpepper?.budget, shop.google?.rating != null && `★${shop.google.rating.toFixed(1)}`].filter(Boolean).join("・");
+  return el("div", { className: "map-popup" }, el("strong", { textContent: shop.name }), el("p", { textContent: detail }), pick);
+}
+
+function renderMap() {
+  if (!window.L) { $("map").textContent = "地図を読み込めませんでした"; return; }
+  if (!map) {
+    map = L.map("map", { scrollWheelZoom: false });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    markerLayer = L.layerGroup().addTo(map);
+  }
+  map.invalidateSize();
+  markerLayer.clearLayers();
+  markers.clear();
+  const points = [];
+  for (const shop of lastResults) {
+    if (shop.lat == null || shop.lng == null) continue;
+    const marker = L.circleMarker([shop.lat, shop.lng], markerStyle(shortlist.has(shop.key)))
+      .bindPopup(() => popupContent(shop)).addTo(markerLayer);
+    markers.set(shop.key, marker);
+    points.push([shop.lat, shop.lng]);
+  }
+  if (position) {
+    const here = [Number(position.lat), Number(position.lng)];
+    L.circleMarker(here, { radius: 6, color: "#1a73e8", fillColor: "#1a73e8", fillOpacity: 1 }).bindTooltip("現在地").addTo(markerLayer);
+    points.push(here);
+  }
+  if (points.length) map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
 }
 
 // ---- 検索 ----
@@ -175,7 +241,7 @@ async function search() {
   if ($("budget").value) params.set("budget_max", $("budget").value);
   if (!params.get("keyword") && !position) { $("summary").textContent = "キーワードを入れるか「現在地の周辺」を選んでください"; return; }
   $("summary").textContent = "検索中…";
-  $("results").replaceChildren();
+  showResults([]);
   try {
     const res = await fetch(`/api/search?${params}`);
     const data = await res.json();
@@ -187,7 +253,7 @@ async function search() {
     $("notice").textContent = notes.join(" / ");
     const counts = data.status.filter((s) => s.ok).map((s) => `${SOURCE_LABEL[s.source]} ${s.count}件`).join("・");
     $("summary").textContent = `${data.results.length}店舗（${counts}）`;
-    $("results").replaceChildren(...data.results.map(card));
+    showResults(data.results);
   } catch (e) {
     $("summary").textContent = e.message;
   }
@@ -225,6 +291,7 @@ const ready = fetch("/api/health").then((r) => r.json()).then((h) => {
 form.addEventListener("submit", (e) => { e.preventDefault(); search(); });
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
 $("budget").addEventListener("change", () => ($("results").childElementCount || $("keyword").value.trim() || position) && search());
+for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => setView(b.dataset.view));
 $("tray-compare").addEventListener("click", () => openCompare([...shortlist.values()]));
 $("tray-share").addEventListener("click", shareShortlist);
 $("compare-share").addEventListener("click", shareShortlist);

@@ -33,7 +33,15 @@ button { font: inherit; cursor: pointer; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
 .tags li { font-size: .75rem; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
 .notice { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--star) 15%, transparent); font-size: .9rem; }
+.result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.view-toggle { display: flex; gap: 4px; }
+.view-toggle[hidden] { display: none; }
+.map { height: min(70vh, 560px); border-radius: 14px; border: 1px solid var(--line); margin-bottom: 24px; z-index: 0; }
+.map[hidden] { display: none; }
+.map-popup strong { display: block; font-size: .95rem; margin-bottom: 2px; }
+.map-popup p { margin: 0 0 6px; color: #555; }
 .summary { color: var(--muted); font-size: .9rem; margin: 12px 0 6px; }
+.results[hidden] { display: none; }
 .results { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 12px; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
