@@ -85,6 +85,8 @@ function card(shop) {
     g?.price && !hp?.budget && el("span", { textContent: g.price }),
     g?.openNow != null && !shop.hours && el("span", { textContent: g.openNow ? "営業中" : "営業時間外" }),
     shop.distance != null && el("span", { textContent: distanceText(shop.distance) }),
+    // 人数で絞ったときは、何人まで入れるかを見せる
+    $("party").value && hp?.partyCapacity && el("span", { className: "party", textContent: `宴会${hp.partyCapacity}名まで` }),
   ].filter(Boolean);
   // 住所の全文より、最寄り駅からの行き方の方が役に立つ
   const where = hp?.access || shop.address;
@@ -126,10 +128,11 @@ function showSkeleton() {
 // 0件のとき：次にできることを出す
 function emptyState() {
   const actions = [];
-  if (activeFilters.size || $("budget").value) {
+  if (activeFilters.size || $("budget").value || $("party").value) {
     actions.push(el("button", { type: "button", className: "chip", textContent: "条件をすべて外す", onclick: () => {
       activeFilters.clear();
       $("budget").value = "";
+      $("party").value = "";
       for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", "false");
       updateOptionsCount();
       search();
@@ -156,6 +159,7 @@ const ROWS = [
   ["ジャンル", (s) => s.genre],
   ["定休日", (s) => s.hotpepper?.close],
   ["席数", (s) => s.hotpepper?.capacity ? `${s.hotpepper.capacity}席` : null],
+  ["宴会", (s) => s.hotpepper?.partyCapacity ? `${s.hotpepper.partyCapacity}名まで` : null],
   ["個室", (s) => yn(s.hotpepper?.features?.private_room)],
   ["飲み放題", (s) => yn(s.hotpepper?.features?.free_drink)],
   ["禁煙", (s) => s.hotpepper?.nonSmoking],
@@ -191,13 +195,21 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
     shops.map((s) => {
       const n = poll.tally[s.id] ?? 0;
       const mine = poll.myVote === s.id;
-      const btn = el("button", { type: "button", className: "vote", textContent: mine ? `✓ 投票済み（${n}票）` : `ここがいい（${n}票）` });
+      const btn = el("button", { type: "button", className: "vote", disabled: Boolean(poll.decided),
+        textContent: mine ? `✓ 投票済み（${n}票）` : poll.decided ? `${n}票` : `ここがいい（${n}票）` });
       btn.setAttribute("aria-pressed", String(mine));
       btn.addEventListener("click", () => castVote(poll, s.id, shops));
       const names = poll.voters.filter((v) => v.shopId === s.id).map((v) => v.name).join("、");
-      return el("td", { className: n && n === leader ? "lead" : "" }, btn, names && el("small", { className: "voters", textContent: names }));
+      const cls = poll.decided ? (poll.decided === s.id ? "chosen" : "") : n && n === leader ? "lead" : "";
+      return el("td", { className: cls }, btn, names && el("small", { className: "voters", textContent: names }));
     }));
-  $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, body, links));
+  // 幹事（投票を作った人）だけに出す：この店に決定／決定を取り消す
+  const decide = poll?.isOwner && el("tr", { className: "decide-row" }, el("th", { scope: "row", textContent: "幹事" }),
+    shops.map((s) => el("td", { className: poll.decided === s.id ? "chosen" : "" },
+      poll.decided === s.id
+        ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideShop(poll, null, shops) })
+        : el("button", { type: "button", className: "decide", textContent: "この店に決定", onclick: () => decideShop(poll, s.id, shops) }))));
+  $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, decide, body, links));
   // 投票ページでは「共有」でこのページのリンクを送る。共有リンク（?ids=）を開いた人には出さない
   $("compare-share").hidden = shared && !poll;
   if (!dialog.open) {
@@ -231,7 +243,11 @@ const voterToken = (() => {
 
 function renderVoter(poll) {
   $("voter").hidden = !poll;
+  const chosen = poll?.decided && pollShops.find((s) => s.id === poll.decided);
+  $("decided").hidden = !chosen;
+  if (chosen) $("decided").textContent = `🎉「${chosen.name}」に決まりました`;
   if (!poll) return;
+  $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(`${poll.title}\nどのお店がいいか投票してください\n${location.href}`)}`;
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
   $("poll-info").textContent = `${poll.voters.length}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
 }
@@ -267,6 +283,25 @@ async function castVote(poll, shopId, shops) {
   }
 }
 
+async function decideShop(poll, shopId, shops) {
+  if (shopId && !window.confirm("このお店に決定しますか？（決定すると投票は締め切られます）")) return;
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, shopId } });
+    openCompare(shops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPollNotice();
+    toast(shopId ? "お店を決定しました。投票は締め切られます" : "決定を取り消しました");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function showPollNotice() {
+  const chosen = currentPoll?.decided && pollShops.find((s) => s.id === currentPoll.decided);
+  $("notice").hidden = false;
+  $("notice").replaceChildren(chosen ? `🎉「${currentPoll.title}」は「${chosen.name}」に決まりました。` : `「${currentPoll.title}」の投票ページです。`,
+    el("button", { type: "button", className: "chip", textContent: chosen ? "結果を見る" : "投票を開く", onclick: refreshPoll }));
+}
+
 async function loadPoll(id, { justCreated = false } = {}) {
   hideStart();
   $("summary").textContent = "投票を読み込み中…";
@@ -278,9 +313,7 @@ async function loadPoll(id, { justCreated = false } = {}) {
     pollShops = data.results;
     openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
     // 比較表を閉じても投票に戻れるように
-    $("notice").hidden = false;
-    $("notice").replaceChildren(`「${currentPoll.title}」の投票ページです。`,
-      el("button", { type: "button", className: "chip", textContent: "投票を開く", onclick: refreshPoll }));
+    showPollNotice();
     if (justCreated) toast("投票ページを作りました。「共有」からリンクを送ってください");
   } catch (e) {
     $("summary").textContent = e.message;
@@ -310,7 +343,7 @@ async function createPoll(e) {
   if (!title) return;
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   try {
-    const { id } = await api("/api/polls", { method: "POST", body: { title, ids } });
+    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken } });
     storage.set("tabekurabe.lastTitle", title);
     $("share-dialog").close();
     if ($("compare").open) $("compare").close();
@@ -353,7 +386,7 @@ async function loadShared(ids) {
 // ---- 結果の表示（リスト／地図） ----
 let lastResults = [];
 let view = "list";
-let map = null, markerLayer = null;
+let map = null, markerLayer = null, hereLayer = null;
 const markers = new Map(); // shop.key → 地図上のマーカー
 const markerStyle = (picked) => ({
   radius: picked ? 9 : 7, weight: 2, color: "#9a3412", fillColor: picked ? "#c2410c" : "#fdba74", fillOpacity: 0.9,
@@ -399,27 +432,56 @@ function renderMap() {
     }).addTo(map);
     map.createPane("here").style.zIndex = 650; // 現在地は店のマーカーより上に出す
     markerLayer = L.layerGroup().addTo(map);
+    hereLayer = L.layerGroup().addTo(map);
+    map.on("zoomend", drawShops); // 縮尺が変わったら、まとめ方を作り直す
   }
   map.invalidateSize();
-  markerLayer.clearLayers();
-  markers.clear();
-  const points = [];
-  for (const shop of lastResults) {
-    if (shop.lat == null || shop.lng == null) continue;
-    const marker = L.circleMarker([shop.lat, shop.lng], markerStyle(shortlist.has(shop.key)))
-      .bindPopup(() => popupContent(shop), { maxWidth: 240 }).addTo(markerLayer);
-    markers.set(shop.key, marker);
-    points.push([shop.lat, shop.lng]);
-  }
-  restyleMarkers();
+  hereLayer.clearLayers();
+  const points = lastResults.filter((s) => s.lat != null && s.lng != null).map((s) => [s.lat, s.lng]);
   if (position) {
     const here = [Number(position.lat), Number(position.lng)];
     L.circleMarker(here, { pane: "here", radius: 9, weight: 3, color: "#fff", fillColor: "#1a73e8", fillOpacity: 1 })
-      .bindTooltip("現在地", { permanent: true, direction: "top", offset: [0, -8], pane: "here" }).addTo(markerLayer);
+      .bindTooltip("現在地", { permanent: true, direction: "top", offset: [0, -8], pane: "here" }).addTo(hereLayer);
   }
   const focus = focusPoints(points);
   if (position) focus.push([Number(position.lat), Number(position.lng)]);
-  if (focus.length) map.fitBounds(focus, { padding: [24, 24], maxZoom: 17 });
+  if (focus.length) map.fitBounds(focus, { padding: [24, 24], maxZoom: 17, animate: false });
+  drawShops();
+}
+
+// 近くに重なるマーカーを、件数付きの丸1つにまとめる（地図を約40px四方のマスに区切る）。
+// 押すとその範囲まで拡大する。候補に入れた店と、十分に拡大したときは1軒ずつ出す
+const CELL = 40;
+function drawShops() {
+  if (!map) return;
+  markerLayer.clearLayers();
+  markers.clear();
+  const zoom = map.getZoom();
+  const cells = new Map();
+  for (const shop of lastResults) {
+    if (shop.lat == null || shop.lng == null) continue;
+    if (zoom >= 18 || shortlist.has(shop.key)) { addShopMarker(shop); continue; }
+    const pt = map.project([shop.lat, shop.lng], zoom);
+    const k = `${Math.floor(pt.x / CELL)}:${Math.floor(pt.y / CELL)}`;
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(shop);
+  }
+  for (const group of cells.values()) {
+    if (group.length === 1) { addShopMarker(group[0]); continue; }
+    const lat = group.reduce((a, s) => a + s.lat, 0) / group.length;
+    const lng = group.reduce((a, s) => a + s.lng, 0) / group.length;
+    L.marker([lat, lng], {
+      icon: L.divIcon({ className: "cluster", html: String(group.length), iconSize: [36, 36] }),
+      title: `${group.length}店（押すと拡大）`, alt: `${group.length}店`, keyboard: true,
+    }).on("click", () => map.fitBounds(group.map((s) => [s.lat, s.lng]), { padding: [48, 48], maxZoom: 18 })).addTo(markerLayer);
+  }
+  restyleMarkers();
+}
+
+function addShopMarker(shop) {
+  const marker = L.circleMarker([shop.lat, shop.lng], markerStyle(shortlist.has(shop.key)))
+    .bindPopup(() => popupContent(shop), { maxWidth: 240 }).addTo(markerLayer);
+  markers.set(shop.key, marker);
 }
 
 // 離れた数軒に引っ張られて縮尺が広くなりすぎないよう、店が集まっている範囲（中心から近い8割）に合わせる
@@ -442,6 +504,7 @@ function buildParams() {
   if (filters.length) params.set("filters", filters.join(","));
   if (activeFilters.has(OPEN_NOW)) params.set("open_now", "1");
   if ($("budget").value) params.set("budget_max", $("budget").value);
+  if ($("party").value) params.set("party", $("party").value);
   return params;
 }
 
@@ -508,7 +571,7 @@ function setOptionsOpen(open) {
   $("toggle-options").setAttribute("aria-expanded", String(open));
 }
 function updateOptionsCount() {
-  const n = activeFilters.size + ($("budget").value ? 1 : 0);
+  const n = activeFilters.size + ($("budget").value ? 1 : 0) + ($("party").value ? 1 : 0);
   $("options-count").textContent = n ? `（${n}）` : "";
 }
 
@@ -578,6 +641,7 @@ function locate() {
 form.addEventListener("submit", (e) => { e.preventDefault(); search({ collapse: true }); });
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
 $("budget").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
+$("party").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("toggle-options").addEventListener("click", () => setOptionsOpen($("options").hidden));
 $("more").addEventListener("click", () => search({ more: true }));
 locateBtn.addEventListener("click", locate);

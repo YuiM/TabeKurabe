@@ -19,16 +19,16 @@ const match = (s, kw) => (kw ?? "").split(/\s+/).filter(Boolean)
 
 const FEATURE_KEYS = ["private_room", "free_drink", "non_smoking", "card", "lunch", "midnight"];
 
-export function demoHotpepper({ keyword, filters = [], ids = [], page = 1 }) {
+export function demoHotpepper({ keyword, filters = [], ids = [], page = 1, party = null }) {
   if (page > 1) return { items: [], total: 0 };
   const items = SHOPS.map((s, i) => ({ s, id: `demo-hp-${i}` }))
-    .filter(({ s, id }) => s.hp && (ids.length ? ids.includes(id) : match(s, keyword) && filters.every((f) => s.f.includes(f))))
+    .filter(({ s, id }) => s.hp && (ids.length ? ids.includes(id) : match(s, keyword) && filters.every((f) => s.f.includes(f)) && (!party || s.seats >= party)))
     .map(({ s, id }) => ({
       source: "hotpepper", id, name: s.name, address: ADDRESS,
       ...s.pos, genre: s.genre, photo: null,
       hotpepper: {
         url: null, budget: s.hp, budgetAverage: null, budgetMax: s.max, catch: "サンプルデータです", access: "渋谷駅から徒歩5分",
-        open: "17:00〜23:00", close: s.close, capacity: s.seats,
+        open: "17:00〜23:00", close: s.close, capacity: s.seats, partyCapacity: s.seats,
         features: Object.fromEntries(FEATURE_KEYS.map((k) => [k, s.f.includes(k)])),
         nonSmoking: s.f.includes("non_smoking") ? "全面禁煙" : "禁煙席なし",
       },

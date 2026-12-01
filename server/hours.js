@@ -1,6 +1,8 @@
 // ホットペッパーの営業時間の文章から「今開いているか」を判定する。
 // 例：「月～金: 11:30～14:30 （料理L.O. 14:00）17:00～23:30 土: 16:00～翌3:00」
-// 祝日は判定できない（祝日の一覧を持たない）ため、曜日だけで判定する。
+// 「祝日」「祝前日」の指定は、日本の祝日（holidays.js）で判定する。
+import { isHolidayJst } from "./holidays.js";
+
 const DAY_CHARS = "日月火水木金土"; // Date#getUTCDay() の順
 const JST = 9 * 60 * 60 * 1000;
 
@@ -12,10 +14,13 @@ function normalize(text) {
     .replace(/[\s　]+/g, " ");
 }
 
+export const HOLIDAY = "holiday", EVE = "eve";
+
 function parseDays(spec) {
   const days = new Set();
   for (const part of spec.split(/[、,・]/).map((p) => p.trim()).filter(Boolean)) {
-    if (/^祝/.test(part)) continue; // 祝日・祝前日は判定しない
+    if (/^祝前日?$/.test(part)) { days.add(EVE); continue; }
+    if (/^祝日?$/.test(part)) { days.add(HOLIDAY); continue; }
     const range = part.match(/^([日月火水木金土])~([日月火水木金土])$/);
     if (range) {
       let d = DAY_CHARS.indexOf(range[1]);
@@ -40,7 +45,7 @@ function parseRanges(text) {
   return ranges;
 }
 
-// 戻り値：曜日(0-6) → その日に始まる営業時間帯 [開始分, 終了分] の配列。読めなければ null
+// 戻り値：曜日(0-6)・holiday・eve → その日に始まる営業時間帯 [開始分, 終了分] の配列。読めなければ null
 export function parseHours(text) {
   const t = normalize(text);
   const schedule = new Map();
@@ -74,6 +79,13 @@ function closedDays(closeText) {
   return parseDays(t.replace(/曜日?/g, "").replace(/ /g, "、"));
 }
 
+// その日の営業時間帯。祝日なら「祝日」の指定、翌日が祝日なら「祝前日」の指定を曜日より優先する
+function rangesOn(schedule, jstDate) {
+  if (schedule.has(HOLIDAY) && isHolidayJst(jstDate)) return schedule.get(HOLIDAY);
+  if (schedule.has(EVE) && isHolidayJst(new Date(jstDate.getTime() + 86400000))) return schedule.get(EVE);
+  return schedule.get(jstDate.getUTCDay()) ?? [];
+}
+
 // state: open（営業中）/ later（今日このあと開く）/ ended（今日は終了）/ closed（今日は休み）/ unknown
 export function openStatus(openText, closeText, now = Date.now()) {
   const schedule = parseHours(openText);
@@ -81,8 +93,8 @@ export function openStatus(openText, closeText, now = Date.now()) {
   const jst = new Date(now + JST);
   const day = jst.getUTCDay();
   const minute = jst.getUTCHours() * 60 + jst.getUTCMinutes();
-  const today = schedule.get(day) ?? [];
-  const yesterday = schedule.get((day + 6) % 7) ?? [];
+  const today = rangesOn(schedule, jst);
+  const yesterday = rangesOn(schedule, new Date(jst.getTime() - 86400000));
   const todayText = today.length ? today.map(([s, e]) => `${fmt(s)}〜${fmt(e)}`).join(" / ") : "休み";
 
   // 前日から深夜まで続いている営業
@@ -95,6 +107,6 @@ export function openStatus(openText, closeText, now = Date.now()) {
   const next = today.map(([s]) => s).filter((s) => s > minute).sort((a, b) => a - b)[0];
   if (next !== undefined) return { state: "later", label: `${fmt(next)}から`, today: todayText };
   if (today.length) return { state: "ended", label: "本日の営業は終了", today: todayText };
-  if (closedDays(closeText).has(day) || schedule.size) return { state: "closed", label: "本日定休", today: todayText };
+  if (closedDays(closeText).has(day) || [...schedule.keys()].some((k) => typeof k === "number")) return { state: "closed", label: "本日定休", today: todayText };
   return { state: "unknown", label: null, today: null };
 }

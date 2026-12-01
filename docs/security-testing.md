@@ -55,6 +55,7 @@ docker run --rm --network tkscan -v "$PWD/scan-specs:/zap/wrk:rw" ghcr.io/zaprox
 | 乱用・DoS | IP ごとの回数制限（429 + Retry-After）、本文 4KB、URL 2048 文字、リクエストのタイムアウト、外部 API のタイムアウト | polls.test.js |
 | API 利用回数の浪費 | 同じ検索を5分キャッシュ。回数制限 | polls.test.js |
 | なりすまし投票 | 投票者トークン（端末ごと）はハッシュで保存し、他人のトークンは返さない | polls.test.js |
+| 他人による店の決定 | 決定は投票を作った端末（トークンのハッシュが一致）だけ。それ以外は 403。決定後の投票は 409 | polls.test.js |
 | 表示の偽装 | 名前・タイトルの制御文字と双方向文字（RLO など）を除去、長さ制限 | polls.test.js |
 | 秘密情報の漏えい | API キーは `.env`（git 管理外）とサーバーだけ。ブラウザ・ログに出さない。想定外のエラーは中身を返さない | Semgrep p/secrets・ルール |
 | 通信の盗聴 | HTTPS の裏（TRUST_PROXY=1）では HSTS を送る | polls.test.js |

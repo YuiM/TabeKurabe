@@ -37,3 +37,17 @@ test("曜日の指定がなければ毎日、読めなければ unknown", () => 
   assert.deepEqual(openStatus("お問い合わせください", "", at("2026-12-01T20:00:00")), { state: "unknown", label: null, today: null });
   assert.equal(parseHours(""), null);
 });
+
+test("祝日・祝前日の営業時間（日本の祝日で判定）", () => {
+  const HOLIDAY_HOURS = "月～金: 17:00～23:00 土、日、祝日: 12:00～22:00 祝前日: 17:00～翌2:00";
+  // 2026-11-23（月）は勤労感謝の日 → 祝日の時間（12:00～）
+  assert.equal(openStatus(HOLIDAY_HOURS, "", at("2026-11-23T13:00:00")).label, "営業中・22:00まで");
+  // 2026-11-24（火）は平日 → 17:00から
+  assert.equal(openStatus(HOLIDAY_HOURS, "", at("2026-11-24T13:00:00")).label, "17:00から");
+  // 2026-11-02（月）は祝前日（翌日が文化の日）→ 翌2:00まで
+  assert.equal(openStatus(HOLIDAY_HOURS, "", at("2026-11-02T23:30:00")).label, "営業中・翌2:00まで");
+  // 2026-11-03（火・祝）の 1:00 は、祝前日の営業が続いている
+  assert.equal(openStatus(HOLIDAY_HOURS, "", at("2026-11-03T01:00:00")).label, "営業中・2:00まで");
+  // 「祝日」の指定がない店は、祝日も曜日どおり
+  assert.equal(openStatus("月～金: 17:00～23:00", "", at("2026-11-23T18:00:00")).label, "営業中・23:00まで");
+});

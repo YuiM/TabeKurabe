@@ -57,7 +57,9 @@ export function parseQuery(searchParams) {
     budgetMax: num("budget_max"),
     openNow: searchParams.get("open_now") === "1",
     page: num("page") ?? 1,
+    party: num("party"),
   };
+  if (q.party !== null && !(Number.isInteger(q.party) && q.party >= 2 && q.party <= 200)) return { error: "party が不正です" };
   if (!(Number.isInteger(q.page) && q.page >= 1 && q.page <= 10)) return { error: "page が不正です" };
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
@@ -166,6 +168,14 @@ export function createApp({
       allow("POST");
       limit(limits.pollCreate, req);
       return [201, polls.create(await readJson(req))];
+    }
+    const d = p.match(/^\/api\/polls\/([^/]+)\/decision$/);
+    if (d) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.decide(d[1], input);
+      return polls.get(d[1], input.voter);
     }
     const m = p.match(/^\/api\/polls\/([^/]+)(\/vote)?$/);
     if (m && !m[2]) {

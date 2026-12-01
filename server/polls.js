@@ -20,8 +20,9 @@ const hashVoter = (token) => crypto.createHash("sha256").update(token).digest("h
 
 export function createPollStore(db, { clock = () => Date.now() } = {}) {
   const stmt = {
-    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at) VALUES (?, ?, ?, ?)"),
-    get: db.prepare("SELECT id, title, shop_ids, created_at FROM polls WHERE id = ? AND created_at >= ?"),
+    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner) VALUES (?, ?, ?, ?, ?)"),
+    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop FROM polls WHERE id = ? AND created_at >= ?"),
+    decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
     votes: db.prepare("SELECT voter, name, shop_id FROM votes WHERE poll_id = ? ORDER BY updated_at"),
     countVoters: db.prepare("SELECT COUNT(*) AS n FROM votes WHERE poll_id = ?"),
     hasVoter: db.prepare("SELECT 1 FROM votes WHERE poll_id = ? AND voter = ?"),
@@ -52,9 +53,11 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         throw new HttpError(400, `ids は1〜${MAX_SHOPS}店で指定してください`);
       }
       const title = cleanText(input?.title, 40) || "お店の候補";
+      // 作った人（幹事）だけが決定できるよう、端末のトークンをハッシュで覚える（なくても作れる）
+      const owner = typeof input?.voter === "string" && VOTER.test(input.voter) ? hashVoter(input.voter) : null;
       stmt.purge.run(cutoff());
       const id = crypto.randomBytes(12).toString("base64url");
-      stmt.insert.run(id, title, JSON.stringify(ids), clock());
+      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner);
       return { id };
     },
 
@@ -73,12 +76,26 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         tally,
         voters: votes.map((v) => ({ name: v.name, shopId: v.shop_id, me: v.voter === me })),
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,
+        isOwner: Boolean(me && row.owner && me === row.owner),
+        decided: row.decided_shop ?? null,
       };
+    },
+
+    // 幹事が店を決める（shopId が null なら決定を取り消す）。決定後は投票できない
+    decide(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const me = requireVoter(input?.voter);
+      if (!row.owner || me !== row.owner) throw new HttpError(403, "決定できるのは投票を作った人だけです");
+      const shopId = input?.shopId ?? null;
+      if (shopId !== null && !JSON.parse(row.shop_ids).includes(shopId)) throw new HttpError(400, "この投票にない店です");
+      stmt.decide.run(shopId, row.id);
     },
 
     vote(id, input) {
       const row = find(id);
       if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      if (row.decided_shop) throw new HttpError(409, "お店は決定済みです");
       const voter = requireVoter(input?.voter);
       const name = cleanText(input?.name, 20);
       if (!name) throw new HttpError(400, "名前を入れてください（20文字まで）");
@@ -91,6 +108,7 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     unvote(id, input) {
       const row = find(id);
       if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      if (row.decided_shop) throw new HttpError(409, "お店は決定済みです");
       stmt.remove.run(row.id, requireVoter(input?.voter));
     },
   };

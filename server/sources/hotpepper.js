@@ -31,7 +31,7 @@ export function rangeCode(radius) {
 export const PAGE_SIZE = 100; // API の1回の上限
 
 // 戻り値：{ items: 店の一覧, total: 条件に合う全件数 }
-export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], area = null, page = 1 }, { apiKey, fetch = globalThis.fetch } = {}) {
+export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], area = null, page = 1, party = null }, { apiKey, fetch = globalThis.fetch } = {}) {
   const params = new URLSearchParams({ key: apiKey, format: "json", count: String(PAGE_SIZE) });
   if (ids.length) {
     params.set("id", ids.join(","));
@@ -45,6 +45,7 @@ export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filter
       params.set("range", rangeCode(radius));
     }
     for (const f of filters) params.set(f, "1");
+    if (party) params.set("party_capacity", String(party)); // 宴会の収容人数が party 人以上の店
   }
   const res = await fetch(`${ENDPOINT}?${params}`, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`ホットペッパー API エラー (HTTP ${res.status})`);
@@ -83,6 +84,7 @@ function toEntry(s) {
       open: s.open || null,
       close: s.close || null,
       capacity: Number(s.capacity) || null,
+      partyCapacity: Number(s.party_capacity) || null,
       features: {
         private_room: yesNo(s.private_room),
         free_drink: yesNo(s.free_drink),

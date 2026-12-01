@@ -49,6 +49,19 @@
               <option value="10000">〜10,000円</option>
             </select>
           </label>
+          <label>人数
+            <select id="party">
+              <option value="">指定なし</option>
+              <option value="4">4人〜</option>
+              <option value="6">6人〜</option>
+              <option value="8">8人〜</option>
+              <option value="10">10人〜</option>
+              <option value="15">15人〜</option>
+              <option value="20">20人〜</option>
+              <option value="30">30人〜</option>
+              <option value="50">50人〜</option>
+            </select>
+          </label>
           <label>並び順
             <select id="sort">
               <option value="recommend" selected>おすすめ順</option>
@@ -100,8 +113,10 @@
     <div id="voter" class="voter" hidden>
       <label>あなたの名前 <input id="voter-name" maxlength="20" autocomplete="nickname" placeholder="例：たろう"></label>
       <span id="poll-info" class="poll-info"></span>
+      <a id="line-share" class="chip line" target="_blank" rel="noopener noreferrer">LINEで送る</a>
       <button type="button" id="poll-refresh" class="chip">更新</button>
     </div>
+    <p id="decided" class="decided" role="status" hidden></p>
     <div class="compare-scroll"><table id="compare-table"></table></div>
   </dialog>
 
@@ -118,7 +133,7 @@
   </dialog>
 
   <footer>
-    <span id="credit">Powered by <a href="https://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。営業状態はホットペッパーの営業時間から判定しています（祝日は考慮していません）。
+    <span id="credit">Powered by <a href="https://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。営業状態はホットペッパーの営業時間から判定しています（祝日・祝前日の営業時間にも対応）。
   </footer>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="app.js" type="module"></script>
