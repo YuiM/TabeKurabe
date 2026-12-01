@@ -1,0 +1,31 @@
+# 依存関係の自動更新の提案（Dependabot）
+# このアプリは npm の依存パッケージがゼロのため、対象は GitHub Actions と Docker の元イメージ。
+# cooldown: 新しい版が公開されてから7日待ってから提案する。乗っ取られた版がすぐ取り込まれるのを防ぐ（サプライチェーン攻撃対策）
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "docker"

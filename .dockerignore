@@ -1,0 +1,12 @@
+.git
+.github
+.claude
+.env
+.env.*
+node_modules
+data
+test
+docs
+scan-specs
+*.md
+.DS_Store

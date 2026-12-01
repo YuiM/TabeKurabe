@@ -1,0 +1,89 @@
+openapi: 3.0.3
+info:
+  title: 食べくらべ API
+  version: 0.2.0
+  description: |
+    グルメ検索と、共有した候補への投票の API。
+    書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
+servers:
+  - url: http://localhost:3100
+paths:
+  /api/health:
+    get:
+      summary: 稼働確認と、使えるデータソース・絞り込み条件
+      responses:
+        "200": { description: OK }
+  /api/search:
+    get:
+      summary: 店舗検索（ホットペッパー／Google を統合）
+      parameters:
+        - { name: keyword, in: query, schema: { type: string, maxLength: 100 }, example: 渋谷 }
+        - { name: lat, in: query, schema: { type: number }, example: 35.6595 }
+        - { name: lng, in: query, schema: { type: number }, example: 139.7005 }
+        - { name: radius, in: query, schema: { type: integer, minimum: 1, maximum: 50000 }, example: 1000 }
+        - { name: sort, in: query, schema: { type: string, enum: [recommend, rating, sources, distance] }, example: recommend }
+        - { name: filters, in: query, description: カンマ区切り, schema: { type: string }, example: private_room }
+        - { name: budget_max, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 4000 }
+        - { name: ids, in: query, description: カンマ区切りの店舗ID（20件まで）, schema: { type: string }, example: demo-hp-0 }
+      responses:
+        "200": { description: 検索結果 }
+        "400": { description: 入力エラー }
+        "429": { description: 回数制限 }
+  /api/polls:
+    post:
+      summary: 投票ページを作る（30日間有効）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                title: { type: string, maxLength: 40, example: 金曜の飲み会 }
+                ids: { type: array, maxItems: 6, items: { type: string }, example: [demo-hp-0, demo-hp-1] }
+      responses:
+        "201": { description: 作成した投票の ID }
+        "400": { description: 入力エラー }
+  /api/polls/{id}:
+    get:
+      summary: 投票の集計
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+        - { name: X-Voter-Token, in: header, schema: { type: string }, example: 0123456789abcdef0123456789abcdef }
+      responses:
+        "200": { description: 集計 }
+        "404": { description: 見つからない・期限切れ }
+  /api/polls/{id}/vote:
+    put:
+      summary: 投票する・変更する
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter, name, shopId]
+              properties:
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                name: { type: string, maxLength: 20, example: たろう }
+                shopId: { type: string, example: demo-hp-0 }
+      responses:
+        "200": { description: 投票後の集計 }
+    delete:
+      summary: 投票を取り消す
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter]
+              properties:
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+      responses:
+        "200": { description: 取り消し後の集計 }

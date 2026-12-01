@@ -18,6 +18,9 @@ export const BUDGET_MAX = {
   B004: 7000, B005: 10000, B006: 15000, B012: 20000, B013: 30000, B014: Infinity,
 };
 
+// 店舗ID の形式（ホットペッパーは J + 数字。デモデータは demo-hp-数字）。これ以外は受け付けない
+export const SHOP_ID = /^(J\d{6,12}|demo-hp-\d{1,2})$/;
+
 // 検索半径(m) → API の range 値（1:300m 2:500m 3:1000m 4:2000m 5:3000m）
 export function rangeCode(radius) {
   const steps = [300, 500, 1000, 2000, 3000];

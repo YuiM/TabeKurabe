@@ -72,7 +72,11 @@ test("共有リンク：ids 指定で、その店だけを指定順に返す", a
   t.after(app.close);
   const body = await (await fetch(`${app.base}/api/search?ids=demo-hp-3,demo-hp-0`)).json();
   assert.deepEqual(body.results.map((r) => r.id), ["demo-hp-3", "demo-hp-0"]);
-  assert.equal((await fetch(`${app.base}/api/search?ids=${"x,".repeat(21)}x`)).status, 400);
+  assert.equal((await fetch(`${app.base}/api/search?ids=${"J000000001,".repeat(21)}J000000001`)).status, 400);
+  // 店舗ID として存在しえない値（パス名・記号）は受け付けない
+  for (const bad of ["search", "../etc/passwd", "J1", "demo-hp-100"]) {
+    assert.equal((await fetch(`${app.base}/api/search?ids=${encodeURIComponent(bad)}`)).status, 400, bad);
+  }
 });
 
 test("実 API：条件と ids がホットペッパーのパラメータになる", async (t) => {
@@ -81,10 +85,10 @@ test("実 API：条件と ids がホットペッパーのパラメータにな�
   const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
   t.after(app.close);
   await fetch(`${app.base}/api/search?keyword=ramen&filters=lunch,card`);
-  await fetch(`${app.base}/api/search?ids=J001,J002`);
+  await fetch(`${app.base}/api/search?ids=J000000001,J000000002`);
   assert.equal(urls[0].searchParams.get("lunch"), "1");
   assert.equal(urls[0].searchParams.get("card"), "1");
-  assert.equal(urls[1].searchParams.get("id"), "J001,J002");
+  assert.equal(urls[1].searchParams.get("id"), "J000000001,J000000002");
   assert.equal(urls[1].searchParams.get("keyword"), null);
 });
 

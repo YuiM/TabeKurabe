@@ -1,0 +1,27 @@
+# OWASP ZAP のルール設定（ルールID<TAB>IGNORE/WARN/FAIL<TAB>理由）
+# FAIL: 見つかったら CI を失敗させる（今は対策済みで、後退させたくないもの）
+10020	FAIL	クリックジャッキング対策のヘッダーがない：X-Frame-Options と frame-ancestors を送っている
+10021	FAIL	X-Content-Type-Options がない：nosniff を送っている
+10038	FAIL	CSP がない：すべての応答に Content-Security-Policy を送っている
+10055	FAIL	CSP の不備：unsafe-inline / unsafe-eval を使っていない
+10063	FAIL	Permissions-Policy がない：送っている
+10098	FAIL	クロスドメインの設定不備（CORS）：CORS ヘッダーは送らない
+40012	FAIL	反射型XSS（能動スキャン）
+40014	FAIL	持続型XSS（能動スキャン）：投票の名前・タイトルは保存されるため重要
+40018	FAIL	SQLインジェクション（能動スキャン）
+40024	FAIL	SQLインジェクション：SQLite（能動スキャン）
+6	FAIL	パストラバーサル（能動スキャン）
+7	FAIL	リモートファイルインクルード（能動スキャン）
+90020	FAIL	OSコマンドインジェクション（能動スキャン）
+# WARN: 報告はするが CI は止めない（要観察）
+10027	WARN	コメント中の気になる語句：日本語コメントの誤検知が多い。内容は都度確認
+# IGNORE: このアプリでは該当しない（理由を必ず書く）
+10035	IGNORE	HSTS：CI は HTTP のため。HTTPS（TRUST_PROXY=1 + X-Forwarded-Proto: https）では送り、単体テストで確認済み
+90004	IGNORE	COEP：require-corp にすると、CORP ヘッダーを付けていないホットペッパーの店舗写真と OpenStreetMap の地図が表示できなくなる。COOP と CORP は送っている
+10202	IGNORE	Anti-CSRF トークンなし：Cookie を使わず、状態を変える HTML フォームもない。書き込み API は JSON のみで、Origin / Sec-Fetch-Site を確認している
+10096	IGNORE	タイムスタンプの露出：投票の期限（expiresAt）の表示はアプリの仕様
+10109	IGNORE	モダンなWebアプリの検出：情報のみ
+10049	IGNORE	キャッシュ可能なコンテンツ：情報のみ。API は no-store、静的ファイルは no-cache で再検証
+90005	IGNORE	Sec-Fetch-Dest がない：ブラウザがリクエストに付けるヘッダーで、ZAP 自身のリクエストに無いだけ
+100001	IGNORE	API スキャンで JSON 以外が返った：対象に画面（HTML）・CSS・JS も含まれ、JSON 以外が正しい
+10094	IGNORE	Base64 の露出：同梱した Leaflet（public/vendor）が地図アイコンの画像を data URI で埋め込んでいるだけで、秘密情報ではない

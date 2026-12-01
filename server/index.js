@@ -17,6 +17,10 @@ if (!hotpepperKey && !googleKey) {
   if (!hotpepperKey) console.warn("HOTPEPPER_API_KEY が未設定です（ホットペッパーの結果は表示されません）");
   if (!googleKey) console.log("Google Places API は使わずに起動します（Google の評価は表示されません）");
 }
+if (limitScale !== 1 && env.NODE_ENV === "production") {
+  console.error("RATE_LIMIT_SCALE は本番（NODE_ENV=production）では使えません。脆弱性スキャンのときだけ NODE_ENV=scan で使ってください");
+  process.exit(1);
+}
 if (limitScale !== 1) console.warn(`RATE_LIMIT_SCALE=${limitScale}：回数制限を変えています（脆弱性スキャン専用の設定です）`);
 
 const logger = { info: (m) => console.log(m), error: (e) => console.error("ERROR", e) };

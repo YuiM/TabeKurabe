@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import { HttpError } from "./http-utils.js";
+import { SHOP_ID } from "./sources/hotpepper.js";
 
 export const POLL_TTL_DAYS = 30;
 export const MAX_SHOPS = 6;
 export const MAX_VOTERS = 50;
 const DAY = 24 * 60 * 60 * 1000;
-const SHOP_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const POLL_ID = /^[A-Za-z0-9_-]{16}$/;
 const VOTER = /^[a-f0-9]{32}$/;
 

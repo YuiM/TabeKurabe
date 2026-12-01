@@ -1,0 +1,43 @@
+name: CI
+# Actions は乗っ取り対策としてコミットの SHA で固定している（# の後ろは版。Dependabot が更新を提案する）
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 22: 対応する最も古い版（package.json の engines。node:sqlite が使える 22.13 以上）
+        # 24: 開発で使う版 / 26: 本番（Docker イメージ node:26-alpine）と同じ版
+        node: ["22", "24", "26"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: for f in server/*.js server/sources/*.js public/*.js; do node --check "$f"; done
+      - name: Test
+        run: npm test
+        env:
+          TZ: Asia/Tokyo
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image
+        run: docker build -t tabekurabe .
+      - name: Smoke test (demo mode)
+        run: |
+          docker run -d --name app -p 3100:3100 tabekurabe
+          for i in $(seq 1 20); do curl -fs http://localhost:3100/healthz && break; sleep 1; done
+          curl -fs "http://localhost:3100/api/search?keyword=%E6%B8%8B%E8%B0%B7" > /dev/null
+          docker logs app

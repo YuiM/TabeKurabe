@@ -1,0 +1,5 @@
+User-agent: *
+# 投票ページ（共有リンク）は検索エンジンに載せない
+Disallow: /*?poll=
+Disallow: /*?ids=
+Disallow: /api/

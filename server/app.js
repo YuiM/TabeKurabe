@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { searchHotpepper, FILTERS } from "./sources/hotpepper.js";
+import { searchHotpepper, FILTERS, SHOP_ID } from "./sources/hotpepper.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
 import { mergeResults, sortResults } from "./merge.js";
@@ -56,7 +56,7 @@ export function parseQuery(searchParams) {
   };
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
-  if (q.ids.length > 20 || q.ids.some((id) => !/^[A-Za-z0-9_-]{1,32}$/.test(id))) return { error: "ids が不正です" };
+  if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
   if (q.ids.length) return { query: q };
   if (q.lat !== null && !(Math.abs(q.lat) <= 90)) return { error: "lat が不正です" };
   if (q.lng !== null && !(Math.abs(q.lng) <= 180)) return { error: "lng が不正です" };
