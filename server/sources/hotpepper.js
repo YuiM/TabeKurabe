@@ -28,13 +28,17 @@ export function rangeCode(radius) {
   return String(i === -1 ? 5 : i + 1);
 }
 
-export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], budgetMax = null }, { apiKey, fetch = globalThis.fetch } = {}) {
-  // 予算の上限はサーバー側で絞り込むため、そのときは多めに取得する（API の上限は100件）
-  const params = new URLSearchParams({ key: apiKey, format: "json", count: budgetMax ? "100" : "50" });
+export const PAGE_SIZE = 100; // API の1回の上限
+
+// 戻り値：{ items: 店の一覧, total: 条件に合う全件数 }
+export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], area = null, page = 1 }, { apiKey, fetch = globalThis.fetch } = {}) {
+  const params = new URLSearchParams({ key: apiKey, format: "json", count: String(PAGE_SIZE) });
   if (ids.length) {
     params.set("id", ids.join(","));
   } else {
     if (keyword) params.set("keyword", keyword);
+    if (area) params.set(area.param, area.codes.join(","));
+    if (page > 1) params.set("start", String((page - 1) * PAGE_SIZE + 1));
     if (lat != null && lng != null) {
       params.set("lat", String(lat));
       params.set("lng", String(lng));
@@ -47,7 +51,8 @@ export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filter
   const body = await res.json();
   const err = body?.results?.error?.[0];
   if (err) throw new Error(`ホットペッパー API エラー: ${err.message}`);
-  return (body?.results?.shop ?? []).map(toEntry);
+  const items = (body?.results?.shop ?? []).map(toEntry);
+  return { items, total: Number(body?.results?.results_available) || items.length };
 }
 
 // 「あり ：〜」「なし」「未確認」のような値を true / false / null に

@@ -46,6 +46,16 @@ test("外部リンク：店名の核になる語と都道府県で検索する",
   assert.equal(coreName("個室居酒屋 和菜屋 渋谷店"), "和菜屋");
   assert.equal(coreName("炭火焼鳥 とりくら【渋谷】"), "とりくら");
   assert.equal(coreName("居酒屋"), "居酒屋");
+  // 福岡での検証で、宣伝文句を店名として検索していた実例
+  assert.equal(coreName("宴会飲み放題無制限　はかた料理専門店 はかた商店 志木店"), "はかた商店");
+  assert.equal(coreName("海鮮個室居酒屋 九州うまか 新大宮駅前店"), "九州うまか");
+  assert.equal(coreName("【喫煙可/完全個室】炭火焼き鳥×博多もつ鍋・おでん 平成屋-へいせいや-　新宿店"), "平成屋");
+  assert.equal(coreName("焼き鳥 元祖 ねぎ肝屋"), "ねぎ肝屋");
+  assert.equal(coreName("御膳屋 天神"), "御膳屋");
+  assert.equal(coreName("LE BISTRO AKi"), "LE BISTRO AKi");
+  assert.equal(coreName("極味や 福岡パルコ店"), "極味や");
+  assert.equal(coreName("九州蔵 くすぞう 渋谷店"), "くすぞう");
+  assert.equal(coreName("鳥物語 渋谷店"), "鳥物語");
   const l = externalLinks("居酒屋 鶏なか", "東京都渋谷区宇田川町1-1");
   assert.equal(l.tabelog, `https://tabelog.com/tokyo/rstLst/?sw=${encodeURIComponent("鶏なか")}`);
   assert.ok(l.ikyu.includes(encodeURIComponent("site:restaurant.ikyu.com 鶏なか 渋谷区")));

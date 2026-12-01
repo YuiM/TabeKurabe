@@ -19,8 +19,9 @@ const match = (s, kw) => (kw ?? "").split(/\s+/).filter(Boolean)
 
 const FEATURE_KEYS = ["private_room", "free_drink", "non_smoking", "card", "lunch", "midnight"];
 
-export function demoHotpepper({ keyword, filters = [], ids = [] }) {
-  return SHOPS.map((s, i) => ({ s, id: `demo-hp-${i}` }))
+export function demoHotpepper({ keyword, filters = [], ids = [], page = 1 }) {
+  if (page > 1) return { items: [], total: 0 };
+  const items = SHOPS.map((s, i) => ({ s, id: `demo-hp-${i}` }))
     .filter(({ s, id }) => s.hp && (ids.length ? ids.includes(id) : match(s, keyword) && filters.every((f) => s.f.includes(f))))
     .map(({ s, id }) => ({
       source: "hotpepper", id, name: s.name, address: ADDRESS,
@@ -32,6 +33,7 @@ export function demoHotpepper({ keyword, filters = [], ids = [] }) {
         nonSmoking: s.f.includes("non_smoking") ? "全面禁煙" : "禁煙席なし",
       },
     }));
+  return { items, total: items.length };
 }
 
 export function demoGoogle({ keyword, ids = [] }) {

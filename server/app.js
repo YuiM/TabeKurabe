@@ -2,7 +2,9 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { searchHotpepper, FILTERS, SHOP_ID } from "./sources/hotpepper.js";
+import { searchHotpepper, FILTERS, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
+import { createAreaResolver } from "./areas.js";
+import { openStatus } from "./hours.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
 import { mergeResults, sortResults } from "./merge.js";
@@ -53,7 +55,10 @@ export function parseQuery(searchParams) {
     filters: (searchParams.get("filters") ?? "").split(",").filter(Boolean),
     ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
     budgetMax: num("budget_max"),
+    openNow: searchParams.get("open_now") === "1",
+    page: num("page") ?? 1,
   };
+  if (!(Number.isInteger(q.page) && q.page >= 1 && q.page <= 10)) return { error: "page が不正です" };
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
   if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
@@ -78,6 +83,7 @@ export function createApp({
         googleKey && { name: "google", run: (q) => (q.ids.length ? [] : searchGoogle(q, { apiKey: googleKey, fetch })) },
       ].filter(Boolean);
   const polls = createPollStore(db, { clock });
+  const resolveArea = hotpepperKey ? createAreaResolver({ apiKey: hotpepperKey, fetch, clock }) : null;
   const cache = createTtlCache({ ttlMs: 5 * 60_000, clock });
   const limits = {
     search: createRateLimiter({ limit: 30 * limitScale, windowMs: 60_000, clock }),
@@ -85,29 +91,51 @@ export function createApp({
     vote: createRateLimiter({ limit: 60 * limitScale, windowMs: 10 * 60_000, clock }),
   };
 
-  async function search(q) {
-    const cacheKey = JSON.stringify(q);
+  async function search(input) {
+    const cacheKey = JSON.stringify(input);
     const cached = cache.get(cacheKey);
-    if (cached) return cached;
-    const settled = await Promise.allSettled(providers.map((p) => p.run(q)));
-    const status = providers.map((p, i) => settled[i].status === "fulfilled"
-      ? { source: p.name, ok: true, count: settled[i].value.length }
+    if (cached) return withStatus(cached);
+    // キーワードの中の地名をエリアの条件にする（現在地・共有リンクのときは不要）
+    let q = { ...input, area: null };
+    if (resolveArea && q.keyword && q.lat === null && !q.ids.length) {
+      const { area, keyword } = await resolveArea(q.keyword);
+      if (area) q = { ...q, area, keyword };
+    }
+    const runs = providers.map((p) => (p.name === "google" && q.page > 1 ? Promise.resolve([]) : p.run(p.name === "google" ? input : q)));
+    const settled = await Promise.allSettled(runs);
+    const values = settled.map((s) => (s.status !== "fulfilled" ? null : Array.isArray(s.value) ? { items: s.value, total: s.value.length } : s.value));
+    const status = providers.map((p, i) => values[i]
+      ? { source: p.name, ok: true, count: values[i].items.length }
       : { source: p.name, ok: false, error: settled[i].reason?.message ?? String(settled[i].reason) });
     for (const s of status) if (!s.ok) logger.error?.(`[${s.source}] ${s.error}`);
-    const lists = settled.filter((s) => s.status === "fulfilled").map((s) => s.value);
+    const lists = values.filter(Boolean).map((v) => v.items);
     const origin = q.lat !== null ? { lat: q.lat, lng: q.lng } : null;
     let results = mergeResults(lists, origin);
     // 条件で絞り込んだときは、条件を確かめられないホットペッパー以外だけの店を外す
-    if (q.filters.length) results = results.filter((r) => r.hotpepper);
+    if (q.filters.length || q.openNow) results = results.filter((r) => r.hotpepper);
     // 予算の上限：予算区分の上限がその金額以下の店だけ残す（予算が不明な店は外す）
     if (q.budgetMax) results = results.filter((r) => r.hotpepper?.budgetMax != null && r.hotpepper.budgetMax <= q.budgetMax);
     // 共有リンク（ids 指定）のときは、指定された順に並べる
     results = q.ids.length
       ? q.ids.map((id) => results.find((r) => r.id === id)).filter(Boolean)
       : sortResults(results, q.sort);
-    const out = { demo, status, results };
+    const hpIndex = providers.findIndex((p) => p.name === "hotpepper");
+    const hpTotal = values[hpIndex]?.total ?? 0;
+    const out = {
+      demo, status, results,
+      area: q.area ? { name: q.area.name, pref: q.area.pref } : null,
+      page: q.page,
+      hasMore: !q.ids.length && hpTotal > q.page * PAGE_SIZE && q.page < 10,
+    };
     if (status.every((s) => s.ok)) cache.set(cacheKey, out); // 失敗を含む結果は覚えない
-    return out;
+    return withStatus(out);
+
+    // 営業中かどうかは時刻で変わるので、キャッシュした結果にも毎回付け直す
+    function withStatus(o) {
+      let list = o.results.map((r) => (r.hotpepper ? { ...r, hours: openStatus(r.hotpepper.open, r.hotpepper.close, clock()) } : r));
+      if (input.openNow) list = list.filter((r) => r.hours?.state === "open");
+      return { ...o, results: list };
+    }
   }
 
   function limit(limiter, req) {

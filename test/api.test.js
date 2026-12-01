@@ -81,7 +81,11 @@ test("共有リンク：ids 指定で、その店だけを指定順に返す", a
 
 test("実 API：条件と ids がホットペッパーのパラメータになる", async (t) => {
   const urls = [];
-  const fakeFetch = async (url) => { urls.push(new URL(url)); return Response.json({ results: { shop: [] } }); };
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} }); // 地名ではない
+    urls.push(new URL(url));
+    return Response.json({ results: { shop: [] } });
+  };
   const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
   t.after(app.close);
   await fetch(`${app.base}/api/search?keyword=ramen&filters=lunch,card`);
@@ -115,4 +119,59 @@ test("実 API：予算の上限があると100件取得し、予算コードか�
   const body = await (await fetch(`${app.base}/api/search?keyword=x&budget_max=3000`)).json();
   assert.equal(urls[0].searchParams.get("count"), "100");
   assert.deepEqual(body.results.map((r) => r.id), ["J1"]);
+});
+
+test("地名はエリアの条件にし、残りの語だけでキーワード検索する（福岡で「博多 もつ鍋」）", async (t) => {
+  const gourmet = [];
+  const areaCalls = [];
+  const fakeFetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.includes("_area/")) {
+      areaCalls.push(u.pathname);
+      const word = u.searchParams.get("keyword");
+      if (u.pathname.includes("middle_area") && word === "博多") {
+        return Response.json({ results: { middle_area: [{ code: "Y700", name: "博多", large_area: { name: "福岡" } }] } });
+      }
+      return Response.json({ results: {} });
+    }
+    gourmet.push(u);
+    return Response.json({ results: { results_available: 250, shop: [{ id: "J000000001", name: "もつ鍋 一番", lat: "33.59", lng: "130.42", open: "17:00～23:00" }] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("博多 もつ鍋")}`)).json();
+  assert.equal(gourmet[0].searchParams.get("middle_area"), "Y700");
+  assert.equal(gourmet[0].searchParams.get("keyword"), "もつ鍋");
+  assert.equal(gourmet[0].searchParams.get("count"), "100");
+  assert.deepEqual(body.area, { name: "博多", pref: "福岡" });
+  assert.equal(body.hasMore, true, "250件中100件なので続きがある");
+  assert.ok(body.results[0].hours, "営業状態が付く");
+  // 2ページ目は start=101。エリアの判定は覚えているので API を呼び直さない
+  const before = areaCalls.length;
+  await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("博多 もつ鍋")}&page=2`);
+  assert.equal(gourmet[1].searchParams.get("start"), "101");
+  assert.equal(areaCalls.length, before);
+  // 現在地で探すときは地名の判定をしない
+  await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("もつ鍋")}&lat=33.59&lng=130.40`);
+  assert.equal(gourmet[2].searchParams.get("middle_area"), null);
+});
+
+test("営業中だけに絞る（open_now=1）", async (t) => {
+  // 2026-12-01（火）20:00 JST
+  const clock = () => Date.parse("2026-12-01T20:00:00+09:00");
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} });
+    return Response.json({ results: { shop: [
+      { id: "J000000001", name: "夜の店", lat: "33.59", lng: "130.40", open: "月～日: 17:00～23:00" },
+      { id: "J000000002", name: "昼の店", lat: "33.59", lng: "130.41", open: "月～日: 11:00～15:00" },
+      { id: "J000000003", name: "時間不明", lat: "33.59", lng: "130.42", open: "" },
+    ] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch, clock });
+  t.after(app.close);
+  const all = await (await fetch(`${app.base}/api/search?keyword=x`)).json();
+  assert.deepEqual(all.results.map((r) => r.hours.label), ["営業中・23:00まで", "本日の営業は終了", null]);
+  const open = await (await fetch(`${app.base}/api/search?keyword=x&open_now=1`)).json();
+  assert.deepEqual(open.results.map((r) => r.name), ["夜の店"]);
+  assert.equal((await fetch(`${app.base}/api/search?keyword=x&page=11`)).status, 400);
 });
