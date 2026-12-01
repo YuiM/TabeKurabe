@@ -12,6 +12,12 @@ export const FILTERS = {
   midnight: "23時以降も営業",
 };
 
+// 予算コード → その区分の上限（円）。https://webservice.recruit.co.jp/doc/hotpepper/reference.html#a3
+export const BUDGET_MAX = {
+  B009: 500, B010: 1000, B011: 1500, B001: 2000, B002: 3000, B003: 4000, B008: 5000,
+  B004: 7000, B005: 10000, B006: 15000, B012: 20000, B013: 30000, B014: Infinity,
+};
+
 // 検索半径(m) → API の range 値（1:300m 2:500m 3:1000m 4:2000m 5:3000m）
 export function rangeCode(radius) {
   const steps = [300, 500, 1000, 2000, 3000];
@@ -19,8 +25,9 @@ export function rangeCode(radius) {
   return String(i === -1 ? 5 : i + 1);
 }
 
-export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [] }, { apiKey, fetch = globalThis.fetch } = {}) {
-  const params = new URLSearchParams({ key: apiKey, format: "json", count: "50" });
+export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], budgetMax = null }, { apiKey, fetch = globalThis.fetch } = {}) {
+  // 予算の上限はサーバー側で絞り込むため、そのときは多めに取得する（API の上限は100件）
+  const params = new URLSearchParams({ key: apiKey, format: "json", count: budgetMax ? "100" : "50" });
   if (ids.length) {
     params.set("id", ids.join(","));
   } else {
@@ -62,6 +69,7 @@ function toEntry(s) {
       url: s.urls?.pc ?? null,
       budget: s.budget?.name || null,
       budgetAverage: s.budget?.average || null,
+      budgetMax: BUDGET_MAX[s.budget?.code] ?? null,
       catch: s.catch || null,
       access: s.mobile_access || s.access || null,
       open: s.open || null,

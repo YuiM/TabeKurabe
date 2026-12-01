@@ -172,6 +172,7 @@ async function search() {
   const params = new URLSearchParams({ keyword: $("keyword").value.trim(), radius: $("radius").value, sort: $("sort").value });
   if (position) { params.set("lat", position.lat); params.set("lng", position.lng); }
   if (activeFilters.size) params.set("filters", [...activeFilters].join(","));
+  if ($("budget").value) params.set("budget_max", $("budget").value);
   if (!params.get("keyword") && !position) { $("summary").textContent = "キーワードを入れるか「現在地の周辺」を選んでください"; return; }
   $("summary").textContent = "検索中…";
   $("results").replaceChildren();
@@ -223,6 +224,7 @@ const ready = fetch("/api/health").then((r) => r.json()).then((h) => {
 
 form.addEventListener("submit", (e) => { e.preventDefault(); search(); });
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
+$("budget").addEventListener("change", () => ($("results").childElementCount || $("keyword").value.trim() || position) && search());
 $("tray-compare").addEventListener("click", () => openCompare([...shortlist.values()]));
 $("tray-share").addEventListener("click", shareShortlist);
 $("compare-share").addEventListener("click", shareShortlist);

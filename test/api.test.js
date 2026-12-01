@@ -87,3 +87,28 @@ test("実 API：条件と ids がホットペッパーのパラメータにな�
   assert.equal(urls[1].searchParams.get("id"), "J001,J002");
   assert.equal(urls[1].searchParams.get("keyword"), null);
 });
+
+test("予算の上限：予算区分の上限がその金額以下の店だけ返す", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("渋谷")}&budget_max=4000`)).json();
+  assert.deepEqual(body.results.map((r) => r.name).sort(), ["居酒屋 ためし", "炭火焼鳥 とりくら", "麺処 くらべや"].sort());
+  assert.equal((await fetch(`${app.base}/api/search?keyword=a&budget_max=10`)).status, 400);
+});
+
+test("実 API：予算の上限があると100件取得し、予算コードから上限を判定する", async (t) => {
+  const urls = [];
+  const fakeFetch = async (url) => {
+    urls.push(new URL(url));
+    return Response.json({ results: { shop: [
+      { id: "J1", name: "安い店", lat: "35.66", lng: "139.70", budget: { code: "B002", name: "2001～3000円" } },
+      { id: "J2", name: "高い店", lat: "35.67", lng: "139.71", budget: { code: "B005", name: "7001～10000円" } },
+      { id: "J3", name: "予算不明", lat: "35.68", lng: "139.72" },
+    ] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=x&budget_max=3000`)).json();
+  assert.equal(urls[0].searchParams.get("count"), "100");
+  assert.deepEqual(body.results.map((r) => r.id), ["J1"]);
+});

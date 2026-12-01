@@ -24,7 +24,9 @@ export function parseQuery(searchParams) {
     sort: searchParams.get("sort") ?? "recommend",
     filters: (searchParams.get("filters") ?? "").split(",").filter(Boolean),
     ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
+    budgetMax: num("budget_max"),
   };
+  if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
   if (q.ids.length > 20 || q.ids.some((id) => !/^[A-Za-z0-9_-]{1,32}$/.test(id))) return { error: "ids が不正です" };
   if (q.ids.length) return { query: q };
@@ -56,6 +58,8 @@ export function createApp({ hotpepperKey, googleKey, fetch = globalThis.fetch, l
     let results = mergeResults(lists, origin);
     // 条件で絞り込んだときは、条件を確かめられないホットペッパー以外だけの店を外す
     if (q.filters.length) results = results.filter((r) => r.hotpepper);
+    // 予算の上限：予算区分の上限がその金額以下の店だけ残す（予算が不明な店は外す）
+    if (q.budgetMax) results = results.filter((r) => r.hotpepper?.budgetMax != null && r.hotpepper.budgetMax <= q.budgetMax);
     // 共有リンク（ids 指定）のときは、指定された順に並べる
     results = q.ids.length
       ? q.ids.map((id) => results.find((r) => r.id === id)).filter(Boolean)
