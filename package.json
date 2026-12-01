@@ -1,0 +1,13 @@
+{
+  "name": "tabekurabe",
+  "version": "0.1.0",
+  "description": "食べくらべ：ホットペッパー・Google の店舗情報をまとめ、食べログ・一休へもすぐ飛べるグルメ検索アプリ",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
+    "test": "node --test test/*.test.js"
+  }
+}

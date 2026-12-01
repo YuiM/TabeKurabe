@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeName, isSameShop, mergeResults, sortResults } from "../server/merge.js";
+import { rangeCode } from "../server/sources/hotpepper.js";
+import { externalLinks, coreName } from "../server/sources/links.js";
+
+test("店名の正規化：全角・空白・カッコ内の読みを無視する", () => {
+  assert.equal(normalizeName("炭火焼鳥　とりくら（スミビヤキトリ）"), normalizeName("炭火焼鳥とりくら"));
+  assert.equal(normalizeName("ＣＡＦＥ Ｄｅｍｏ"), "cafedemo");
+});
+
+test("同じ店の判定：名前が包含関係かつ150m以内", () => {
+  const a = { name: "麺処 くらべや", lat: 35.66, lng: 139.70 };
+  assert.ok(isSameShop(a, { name: "麺処くらべや 渋谷店", lat: 35.6601, lng: 139.70 }));
+  assert.ok(!isSameShop(a, { name: "麺処くらべや 渋谷店", lat: 35.67, lng: 139.70 }), "1km 以上離れていれば別店舗");
+  assert.ok(!isSameShop(a, { name: "鮨 みほん", lat: 35.66, lng: 139.70 }));
+});
+
+test("マージ：ホットペッパーと Google の同じ店を1件にまとめ、両方の情報を持つ", () => {
+  const hp = [{ source: "hotpepper", id: "J1", name: "トラットリア サンプル", address: "東京都渋谷区道玄坂1-1", lat: 35.66, lng: 139.70, genre: "イタリアン", photo: "p.jpg", hotpepper: { budget: "¥4,000" } }];
+  const g = [
+    { source: "google", id: "G1", name: "トラットリア サンプル 渋谷", address: "東京都渋谷区道玄坂1-1", lat: 35.6601, lng: 139.70, genre: "レストラン", photo: null, google: { rating: 4.1, ratingCount: 10 } },
+    { source: "google", id: "G2", name: "別の店", address: "", lat: 35.66, lng: 139.70, genre: null, photo: null, google: { rating: 4.8, ratingCount: 5 } },
+  ];
+  const out = mergeResults([hp, g], { lat: 35.66, lng: 139.70 });
+  assert.equal(out.length, 2);
+  const shop = out.find((s) => s.id === "J1");
+  assert.deepEqual(shop.sources, ["hotpepper", "google"]);
+  assert.equal(shop.name, "トラットリア サンプル");
+  assert.equal(shop.google.rating, 4.1);
+  assert.equal(shop.hotpepper.budget, "¥4,000");
+  assert.equal(shop.distance, 0);
+  assert.match(shop.links.tabelog, /^https:\/\/tabelog\.com\//);
+  assert.equal(sortResults(out, "rating")[0].id, "G2");
+  assert.equal(sortResults(out, "sources")[0].id, "J1");
+});
+
+test("ホットペッパーの range 変換", () => {
+  assert.equal(rangeCode(300), "1");
+  assert.equal(rangeCode(1000), "3");
+  assert.equal(rangeCode(9999), "5");
+});
+
+test("外部リンク：店名の核になる語と都道府県で検索する", () => {
+  assert.equal(coreName("居酒屋 鶏なか"), "鶏なか");
+  assert.equal(coreName("個室居酒屋 和菜屋 渋谷店"), "和菜屋");
+  assert.equal(coreName("炭火焼鳥 とりくら【渋谷】"), "とりくら");
+  assert.equal(coreName("居酒屋"), "居酒屋");
+  const l = externalLinks("居酒屋 鶏なか", "東京都渋谷区宇田川町1-1");
+  assert.equal(l.tabelog, `https://tabelog.com/tokyo/rstLst/?sw=${encodeURIComponent("鶏なか")}`);
+  assert.ok(l.ikyu.includes(encodeURIComponent("site:restaurant.ikyu.com 鶏なか 渋谷区")));
+  assert.match(externalLinks("鮨 みほん", "大阪府大阪市北区").tabelog, /tabelog\.com\/osaka\//);
+  assert.match(externalLinks("鮨 みほん", "").tabelog, /tabelog\.com\/rstLst\//);
+});
+
+test("おすすめ順は各サイトが返した順を保つ", () => {
+  const items = [{ id: "a", sources: ["hotpepper"] }, { id: "b", sources: ["hotpepper"], google: { rating: 5 } }];
+  assert.deepEqual(sortResults(items, "recommend").map((i) => i.id), ["a", "b"]);
+});

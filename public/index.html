@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>食べくらべ</title>
+  <meta name="description" content="ホットペッパー・Google の店舗情報をまとめて見比べ、食べログ・一休へもすぐ飛べるグルメ検索">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1><img src="icon.svg" alt="" width="28" height="28"> 食べくらべ</h1>
+    <p class="tagline">グルメサイトの情報を、ひとつの画面で見比べる</p>
+  </header>
+
+  <main>
+    <form id="search" class="search">
+      <div class="row">
+        <input id="keyword" name="keyword" type="search" placeholder="エリア・ジャンル・店名（例：渋谷 焼き鳥）" autocomplete="off" maxlength="100">
+        <button type="submit" class="primary">検索</button>
+      </div>
+      <div class="row options">
+        <button type="button" id="locate" class="chip" aria-pressed="false">📍 現在地の周辺</button>
+        <label>範囲
+          <select id="radius">
+            <option value="300">300m</option>
+            <option value="500">500m</option>
+            <option value="1000" selected>1km</option>
+            <option value="3000">3km</option>
+          </select>
+        </label>
+        <label>並び順
+          <select id="sort">
+            <option value="recommend" selected>おすすめ順</option>
+            <option value="rating" data-needs="google">Google評価が高い順</option>
+            <option value="sources" data-needs="google">掲載サイトが多い順</option>
+            <option value="distance" data-needs="location">近い順</option>
+          </select>
+        </label>
+      </div>
+    </form>
+
+    <p id="notice" class="notice" hidden></p>
+    <p id="summary" class="summary" aria-live="polite"></p>
+    <ul id="results" class="results"></ul>
+  </main>
+
+  <footer>
+    <span id="credit">Powered by <a href="http://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。
+  </footer>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
