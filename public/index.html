@@ -81,6 +81,11 @@
       <button type="button" id="compare-share" class="chip">共有</button>
       <button type="button" id="compare-close" class="chip" aria-label="閉じる">✕</button>
     </div>
+    <div id="voter" class="voter" hidden>
+      <label>あなたの名前 <input id="voter-name" maxlength="20" autocomplete="nickname" placeholder="例：たろう"></label>
+      <span id="poll-info" class="poll-info"></span>
+      <button type="button" id="poll-refresh" class="chip">更新</button>
+    </div>
     <div class="compare-scroll"><table id="compare-table"></table></div>
   </dialog>
 

@@ -110,9 +110,11 @@ const ROWS = [
   ["23時以降", (s) => yn(s.hotpepper?.features?.midnight)],
 ];
 
-function openCompare(shops, { title = "候補をくらべる", shared = false } = {}) {
+function openCompare(shops, { title = "候補をくらべる", shared = false, poll = null } = {}) {
   const dialog = $("compare");
   $("compare-title").textContent = title;
+  renderVoter(poll);
+  const leader = poll ? Math.max(0, ...Object.values(poll.tally)) : 0;
   const head = el("tr", {}, el("th", { scope: "col", className: "corner" }),
     shops.map((s) => el("th", { scope: "col" },
       s.photo && el("img", { src: s.photo, alt: "", loading: "lazy" }),
@@ -129,21 +131,111 @@ function openCompare(shops, { title = "候補をくらべる", shared = false } 
       shops.map((s) => { const v = get(s) || "—"; return el("td", { textContent: v, className: v === "○" ? "yes" : v === "×" ? "no" : "" }); })));
   const links = el("tr", {}, el("th", { scope: "row", textContent: "詳しく見る" }),
     shops.map((s) => el("td", {}, el("div", { className: "links" }, siteLinks(s)))));
-  $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, body, links));
+  const votes = poll && el("tr", { className: "vote-row" }, el("th", { scope: "row", textContent: "投票" }),
+    shops.map((s) => {
+      const n = poll.tally[s.id] ?? 0;
+      const mine = poll.myVote === s.id;
+      const btn = el("button", { type: "button", className: "vote", textContent: mine ? `✓ 投票済み（${n}票）` : `ここがいい（${n}票）` });
+      btn.setAttribute("aria-pressed", String(mine));
+      btn.addEventListener("click", () => castVote(poll, s.id, shops));
+      const names = poll.voters.filter((v) => v.shopId === s.id).map((v) => v.name).join("、");
+      return el("td", { className: n && n === leader ? "lead" : "" }, btn, names && el("small", { className: "voters", textContent: names }));
+    }));
+  $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, body, links));
   $("compare-share").hidden = shared;
   if (!dialog.open) dialog.showModal();
 }
 
-// ---- 共有（幹事モード） ----
+// ---- 投票 ----
+const VOTER_KEY = "tabekurabe.voter", NAME_KEY = "tabekurabe.name";
+const storage = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* 無視 */ } },
+};
+const voterToken = (() => {
+  let t = storage.get(VOTER_KEY);
+  if (!/^[a-f0-9]{32}$/.test(t ?? "")) { t = crypto.randomUUID().replaceAll("-", ""); storage.set(VOTER_KEY, t); }
+  return t;
+})();
+
+function renderVoter(poll) {
+  $("voter").hidden = !poll;
+  if (!poll) return;
+  if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
+  const total = poll.voters.length;
+  $("poll-info").textContent = `${total}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
+}
+
+async function api(path, { method = "GET", body } = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: { "X-Voter-Token": voterToken, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `エラーが発生しました（${res.status}）`);
+  return data;
+}
+
+let currentPoll = null;
+async function castVote(poll, shopId, shops) {
+  const name = $("voter-name").value.trim();
+  if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
+  storage.set(NAME_KEY, name);
+  try {
+    const undo = poll.myVote === shopId;
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/vote`, {
+      method: undo ? "DELETE" : "PUT",
+      body: undo ? { voter: voterToken } : { voter: voterToken, name, shopId },
+    });
+    openCompare(shops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    toast(undo ? "投票を取り消しました" : "投票しました");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function loadPoll(id) {
+  $("summary").textContent = "投票を読み込み中…";
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(id)}`);
+    const data = await api(`/api/search?ids=${encodeURIComponent(currentPoll.ids.join(","))}`);
+    $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
+    showResults(data.results);
+    pollShops = data.results;
+    openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
+  } catch (e) {
+    $("summary").textContent = e.message;
+  }
+}
+let pollShops = [];
+
+async function refreshPoll() {
+  if (!currentPoll) return;
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(currentPoll.id)}`);
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+  } catch (e) { toast(e.message); }
+}
+
+// ---- 共有（幹事モード）：投票ページを作ってリンクを送る ----
 async function shareShortlist() {
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   if (!ids.length) return toast("共有できるのはホットペッパーに載っている店だけです");
-  const url = `${location.origin}/?ids=${encodeURIComponent(ids.join(","))}`;
+  const title = (window.prompt("投票のタイトル（例：金曜の飲み会）", "お店の候補") ?? "").trim();
+  if (!title) return;
+  let url;
+  try {
+    const { id } = await api("/api/polls", { method: "POST", body: { title, ids } });
+    url = `${location.origin}/?poll=${encodeURIComponent(id)}`;
+  } catch (e) {
+    return toast(e.message);
+  }
   const skipped = shortlist.size - ids.length;
   const note = skipped ? `（ホットペッパーにない${skipped}店は含まれません）` : "";
   try {
     if (navigator.share) {
-      await navigator.share({ title: "食べくらべ：お店の候補", text: "どのお店がいいか見比べてください", url });
+      await navigator.share({ title: `食べくらべ：${title}`, text: "どのお店がいいか投票してください", url });
       return;
     }
     await navigator.clipboard.writeText(url);
@@ -315,6 +407,10 @@ locateBtn.addEventListener("click", () => {
   );
 });
 
+$("poll-refresh").addEventListener("click", refreshPoll);
+$("compare").addEventListener("close", () => { currentPoll = null; });
+
 renderTray();
-const sharedIds = new URLSearchParams(location.search).get("ids");
-if (sharedIds) ready.then(() => loadShared(sharedIds));
+const qs = new URLSearchParams(location.search);
+if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
+else if (qs.get("ids")) ready.then(() => loadShared(qs.get("ids")));
