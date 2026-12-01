@@ -17,7 +17,7 @@ const ADDRESS = "東京都渋谷区道玄坂（サンプル）";
 const match = (s, kw) => (kw ?? "").split(/\s+/).filter(Boolean)
   .every((w) => [s.name, s.genre, ADDRESS].some((t) => t.includes(w)));
 
-const FEATURE_KEYS = ["private_room", "free_drink", "non_smoking", "card", "lunch", "midnight"];
+const FEATURE_KEYS = ["private_room", "free_drink", "non_smoking", "card", "lunch", "midnight", "charter", "free_food", "tatami", "horigotatsu", "child", "english"];
 
 export function demoHotpepper({ keyword, filters = [], ids = [], page = 1, party = null }) {
   if (page > 1) return { items: [], total: 0 };

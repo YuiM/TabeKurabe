@@ -181,6 +181,14 @@ export function createApp({
       limit(limits.pollCreate, req);
       return [201, polls.create(await readJson(req))];
     }
+    const av = p.match(/^\/api\/polls\/([^/]+)\/availability$/);
+    if (av) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.answer(av[1], input);
+      return polls.get(av[1], input.voter);
+    }
     const d = p.match(/^\/api\/polls\/([^/]+)\/decision$/);
     if (d) {
       allow("PUT");

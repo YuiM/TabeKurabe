@@ -77,6 +77,10 @@ test("ホットペッパーの「あり/なし」表記を true/false に", asyn
   assert.equal(yesNo("利用不可"), false);
   assert.equal(yesNo("営業していない"), false);
   assert.equal(yesNo("未確認"), null);
+  assert.equal(yesNo("貸切不可"), false);
+  assert.equal(yesNo("貸切可 ：要相談"), true);
+  assert.equal(yesNo("お子様連れ不可"), false);
+  assert.equal(yesNo("お子様連れ歓迎 ：個室なので…"), true);
   assert.equal(yesNo(""), null);
 });
 
