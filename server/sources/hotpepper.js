@@ -2,6 +2,25 @@
 // https://webservice.recruit.co.jp/doc/hotpepper/reference.html
 const ENDPOINT = "https://webservice.recruit.co.jp/hotpepper/gourmet/v1/";
 
+// 絞り込み条件（API のパラメータ名 → 画面表示名）
+export const FILTERS = {
+  private_room: "個室",
+  free_drink: "飲み放題",
+  non_smoking: "禁煙席",
+  card: "カードOK",
+  lunch: "ランチ",
+  midnight: "23時以降も営業",
+};
+
+// 予算コード → その区分の上限（円）。https://webservice.recruit.co.jp/doc/hotpepper/reference.html#a3
+export const BUDGET_MAX = {
+  B009: 500, B010: 1000, B011: 1500, B001: 2000, B002: 3000, B003: 4000, B008: 5000,
+  B004: 7000, B005: 10000, B006: 15000, B012: 20000, B013: 30000, B014: Infinity,
+};
+
+// 店舗ID の形式（ホットペッパーは J + 数字。デモデータは demo-hp-数字）。これ以外は受け付けない
+export const SHOP_ID = /^(J\d{6,12}|demo-hp-\d{1,2})$/;
+
 // 検索半径(m) → API の range 値（1:300m 2:500m 3:1000m 4:2000m 5:3000m）
 export function rangeCode(radius) {
   const steps = [300, 500, 1000, 2000, 3000];
@@ -9,20 +28,39 @@ export function rangeCode(radius) {
   return String(i === -1 ? 5 : i + 1);
 }
 
-export async function searchHotpepper({ keyword, lat, lng, radius = 1000 }, { apiKey, fetch = globalThis.fetch } = {}) {
-  const params = new URLSearchParams({ key: apiKey, format: "json", count: "50" });
-  if (keyword) params.set("keyword", keyword);
-  if (lat != null && lng != null) {
-    params.set("lat", String(lat));
-    params.set("lng", String(lng));
-    params.set("range", rangeCode(radius));
+export const PAGE_SIZE = 100; // API の1回の上限
+
+// 戻り値：{ items: 店の一覧, total: 条件に合う全件数 }
+export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], area = null, page = 1 }, { apiKey, fetch = globalThis.fetch } = {}) {
+  const params = new URLSearchParams({ key: apiKey, format: "json", count: String(PAGE_SIZE) });
+  if (ids.length) {
+    params.set("id", ids.join(","));
+  } else {
+    if (keyword) params.set("keyword", keyword);
+    if (area) params.set(area.param, area.codes.join(","));
+    if (page > 1) params.set("start", String((page - 1) * PAGE_SIZE + 1));
+    if (lat != null && lng != null) {
+      params.set("lat", String(lat));
+      params.set("lng", String(lng));
+      params.set("range", rangeCode(radius));
+    }
+    for (const f of filters) params.set(f, "1");
   }
   const res = await fetch(`${ENDPOINT}?${params}`, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`ホットペッパー API エラー (HTTP ${res.status})`);
   const body = await res.json();
   const err = body?.results?.error?.[0];
   if (err) throw new Error(`ホットペッパー API エラー: ${err.message}`);
-  return (body?.results?.shop ?? []).map(toEntry);
+  const items = (body?.results?.shop ?? []).map(toEntry);
+  return { items, total: Number(body?.results?.results_available) || items.length };
+}
+
+// 「あり ：〜」「なし」「未確認」のような値を true / false / null に
+export function yesNo(v) {
+  if (!v) return null;
+  if (/^(なし|不可|利用不可|営業していない|禁煙席なし|お子様連れお断り)/.test(v)) return false;
+  if (/^(未確認|-)/.test(v)) return null;
+  return true;
 }
 
 function toEntry(s) {
@@ -38,9 +76,22 @@ function toEntry(s) {
     hotpepper: {
       url: s.urls?.pc ?? null,
       budget: s.budget?.name || null,
+      budgetAverage: s.budget?.average || null,
+      budgetMax: BUDGET_MAX[s.budget?.code] ?? null,
       catch: s.catch || null,
       access: s.mobile_access || s.access || null,
       open: s.open || null,
+      close: s.close || null,
+      capacity: Number(s.capacity) || null,
+      features: {
+        private_room: yesNo(s.private_room),
+        free_drink: yesNo(s.free_drink),
+        non_smoking: s.non_smoking ? !/禁煙席なし/.test(s.non_smoking) : null,
+        card: yesNo(s.card),
+        lunch: yesNo(s.lunch),
+        midnight: yesNo(s.midnight),
+      },
+      nonSmoking: s.non_smoking || null,
     },
   };
 }

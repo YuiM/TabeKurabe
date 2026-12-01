@@ -2,17 +2,47 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { searchHotpepper } from "./sources/hotpepper.js";
+import { searchHotpepper, FILTERS, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
+import { createAreaResolver } from "./areas.js";
+import { openStatus } from "./hours.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
 import { mergeResults, sortResults } from "./merge.js";
+import { openDb } from "./db.js";
+import { createPollStore } from "./polls.js";
+import { HttpError, readJson, clientIp, isHttps, isSameOrigin, createRateLimiter, createTtlCache } from "./http-utils.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
-const SECURITY_HEADERS = {
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8",
+  ".webmanifest": "application/manifest+json", ".json": "application/json; charset=utf-8",
+};
+
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: https://imgfp.hotp.jp https://tile.openstreetmap.org",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+export const SECURITY_HEADERS = {
+  "Content-Security-Policy": CSP,
   "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' https://imgfp.hotp.jp data:; style-src 'self'; script-src 'self'",
+  "X-Frame-Options": "DENY",
+  // 地図タイル（OpenStreetMap）の利用規約で Referer が必要なため、外部へはオリジンだけを送る
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
 };
 
 export function parseQuery(searchParams) {
@@ -22,7 +52,17 @@ export function parseQuery(searchParams) {
     lat: num("lat"), lng: num("lng"),
     radius: num("radius") ?? 1000,
     sort: searchParams.get("sort") ?? "recommend",
+    filters: (searchParams.get("filters") ?? "").split(",").filter(Boolean),
+    ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
+    budgetMax: num("budget_max"),
+    openNow: searchParams.get("open_now") === "1",
+    page: num("page") ?? 1,
   };
+  if (!(Number.isInteger(q.page) && q.page >= 1 && q.page <= 10)) return { error: "page が不正です" };
+  if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
+  if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
+  if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
+  if (q.ids.length) return { query: q };
   if (q.lat !== null && !(Math.abs(q.lat) <= 90)) return { error: "lat が不正です" };
   if (q.lng !== null && !(Math.abs(q.lng) <= 180)) return { error: "lng が不正です" };
   if ((q.lat === null) !== (q.lng === null)) return { error: "lat と lng は両方指定してください" };
@@ -31,50 +71,161 @@ export function parseQuery(searchParams) {
   return { query: q };
 }
 
-export function createApp({ hotpepperKey, googleKey, fetch = globalThis.fetch, logger = console } = {}) {
+export function createApp({
+  hotpepperKey, googleKey, fetch = globalThis.fetch, logger = console,
+  db = openDb(":memory:"), trustProxy = false, limitScale = 1, clock = () => Date.now(),
+} = {}) {
   const demo = !hotpepperKey && !googleKey;
   const providers = demo
     ? [{ name: "hotpepper", run: async (q) => demoHotpepper(q) }, { name: "google", run: async (q) => demoGoogle(q) }]
     : [
         hotpepperKey && { name: "hotpepper", run: (q) => searchHotpepper(q, { apiKey: hotpepperKey, fetch }) },
-        googleKey && { name: "google", run: (q) => searchGoogle(q, { apiKey: googleKey, fetch }) },
+        googleKey && { name: "google", run: (q) => (q.ids.length ? [] : searchGoogle(q, { apiKey: googleKey, fetch })) },
       ].filter(Boolean);
+  const polls = createPollStore(db, { clock });
+  const resolveArea = hotpepperKey ? createAreaResolver({ apiKey: hotpepperKey, fetch, clock }) : null;
+  const cache = createTtlCache({ ttlMs: 5 * 60_000, clock });
+  const limits = {
+    search: createRateLimiter({ limit: 30 * limitScale, windowMs: 60_000, clock }),
+    pollCreate: createRateLimiter({ limit: 20 * limitScale, windowMs: 60 * 60_000, clock }),
+    vote: createRateLimiter({ limit: 60 * limitScale, windowMs: 10 * 60_000, clock }),
+  };
 
-  async function search(q) {
-    const settled = await Promise.allSettled(providers.map((p) => p.run(q)));
-    const status = providers.map((p, i) => settled[i].status === "fulfilled"
-      ? { source: p.name, ok: true, count: settled[i].value.length }
+  async function search(input) {
+    const cacheKey = JSON.stringify(input);
+    const cached = cache.get(cacheKey);
+    if (cached) return withStatus(cached);
+    // キーワードの中の地名をエリアの条件にする（現在地・共有リンクのときは不要）
+    let q = { ...input, area: null };
+    if (resolveArea && q.keyword && q.lat === null && !q.ids.length) {
+      const { area, keyword } = await resolveArea(q.keyword);
+      if (area) q = { ...q, area, keyword };
+    }
+    const runs = providers.map((p) => (p.name === "google" && q.page > 1 ? Promise.resolve([]) : p.run(p.name === "google" ? input : q)));
+    const settled = await Promise.allSettled(runs);
+    const values = settled.map((s) => (s.status !== "fulfilled" ? null : Array.isArray(s.value) ? { items: s.value, total: s.value.length } : s.value));
+    const status = providers.map((p, i) => values[i]
+      ? { source: p.name, ok: true, count: values[i].items.length }
       : { source: p.name, ok: false, error: settled[i].reason?.message ?? String(settled[i].reason) });
     for (const s of status) if (!s.ok) logger.error?.(`[${s.source}] ${s.error}`);
-    const lists = settled.filter((s) => s.status === "fulfilled").map((s) => s.value);
+    const lists = values.filter(Boolean).map((v) => v.items);
     const origin = q.lat !== null ? { lat: q.lat, lng: q.lng } : null;
-    return { demo, status, results: sortResults(mergeResults(lists, origin), q.sort) };
+    let results = mergeResults(lists, origin);
+    // 条件で絞り込んだときは、条件を確かめられないホットペッパー以外だけの店を外す
+    if (q.filters.length || q.openNow) results = results.filter((r) => r.hotpepper);
+    // 予算の上限：予算区分の上限がその金額以下の店だけ残す（予算が不明な店は外す）
+    if (q.budgetMax) results = results.filter((r) => r.hotpepper?.budgetMax != null && r.hotpepper.budgetMax <= q.budgetMax);
+    // 共有リンク（ids 指定）のときは、指定された順に並べる
+    results = q.ids.length
+      ? q.ids.map((id) => results.find((r) => r.id === id)).filter(Boolean)
+      : sortResults(results, q.sort);
+    const hpIndex = providers.findIndex((p) => p.name === "hotpepper");
+    const hpTotal = values[hpIndex]?.total ?? 0;
+    const out = {
+      demo, status, results,
+      area: q.area ? { name: q.area.name, pref: q.area.pref } : null,
+      page: q.page,
+      hasMore: !q.ids.length && hpTotal > q.page * PAGE_SIZE && q.page < 10,
+    };
+    if (status.every((s) => s.ok)) cache.set(cacheKey, out); // 失敗を含む結果は覚えない
+    return withStatus(out);
+
+    // 営業中かどうかは時刻で変わるので、キャッシュした結果にも毎回付け直す
+    function withStatus(o) {
+      let list = o.results.map((r) => (r.hotpepper ? { ...r, hours: openStatus(r.hotpepper.open, r.hotpepper.close, clock()) } : r));
+      if (input.openNow) list = list.filter((r) => r.hours?.state === "open");
+      return { ...o, results: list };
+    }
   }
 
-  return http.createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    const send = (code, body, type = "application/json; charset=utf-8") => {
-      res.writeHead(code, { "Content-Type": type, ...SECURITY_HEADERS });
-      res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  function limit(limiter, req) {
+    const wait = limiter.hit(clientIp(req, trustProxy));
+    if (wait) throw new HttpError(429, "リクエストが多すぎます。しばらく待ってからもう一度お試しください", { "Retry-After": String(wait) });
+  }
+
+  async function api(req, url) {
+    const { method } = req;
+    const p = url.pathname;
+    const allow = (...methods) => {
+      if (!methods.includes(method)) throw new HttpError(405, "Method Not Allowed", { Allow: methods.join(", ") });
     };
+    if (method !== "GET" && method !== "HEAD" && !isSameOrigin(req)) throw new HttpError(403, "別のサイトからの送信は受け付けません");
+
+    if (p === "/api/health" || p === "/healthz") {
+      allow("GET", "HEAD");
+      return { ok: true, demo, sources: providers.map((pr) => pr.name), filters: FILTERS };
+    }
+    if (p === "/api/search") {
+      allow("GET", "HEAD");
+      const { query, error } = parseQuery(url.searchParams);
+      if (error) throw new HttpError(400, error);
+      limit(limits.search, req);
+      return search(query);
+    }
+    if (p === "/api/polls") {
+      allow("POST");
+      limit(limits.pollCreate, req);
+      return [201, polls.create(await readJson(req))];
+    }
+    const m = p.match(/^\/api\/polls\/([^/]+)(\/vote)?$/);
+    if (m && !m[2]) {
+      allow("GET", "HEAD");
+      const poll = polls.get(m[1], req.headers["x-voter-token"]);
+      if (!poll) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      return poll;
+    }
+    if (m && m[2]) {
+      allow("PUT", "DELETE");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      if (method === "PUT") polls.vote(m[1], input);
+      else polls.unvote(m[1], input);
+      return polls.get(m[1], input.voter);
+    }
+    throw new HttpError(404, "Not Found");
+  }
+
+  async function serveStatic(req, url) {
+    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method Not Allowed", { Allow: "GET, HEAD" });
+    let rel;
+    try { rel = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, "Bad Request"); }
+    if (rel.includes("\0")) throw new HttpError(400, "Bad Request");
+    const file = path.resolve(PUBLIC_DIR, "." + (rel === "/" ? "/index.html" : rel));
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new HttpError(404, "Not Found");
+    const data = await fs.readFile(file).catch(() => null);
+    if (!data) throw new HttpError(404, "Not Found");
+    return { data, type: TYPES[path.extname(file)] ?? "application/octet-stream" };
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const started = clock();
+    const headers = { ...SECURITY_HEADERS };
+    if (isHttps(req, trustProxy)) headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+    const send = (code, body, type, extra = {}) => {
+      res.writeHead(code, { "Content-Type": type, ...headers, ...extra });
+      res.end(req.method === "HEAD" ? undefined : body);
+      logger.info?.(`${req.method} ${url?.pathname ?? "-"} status=${code} ${clock() - started}ms`);
+    };
+    let url;
     try {
-      if (req.method !== "GET") return send(405, { error: "Method Not Allowed" });
-      if (url.pathname === "/api/health") {
-        return send(200, { ok: true, demo, sources: providers.map((p) => p.name) });
+      if ((req.url ?? "").length > 2048) throw new HttpError(414, "URI Too Long");
+      url = new URL(req.url, "http://localhost");
+      if (url.pathname.startsWith("/api/") || url.pathname === "/healthz") {
+        const out = await api(req, url);
+        const [code, body] = Array.isArray(out) ? out : [200, out];
+        return send(code, JSON.stringify(body), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
       }
-      if (url.pathname === "/api/search") {
-        const { query, error } = parseQuery(url.searchParams);
-        if (error) return send(400, { error });
-        return send(200, await search(query));
-      }
-      const file = path.resolve(PUBLIC_DIR, "." + (url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname)));
-      if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(404, { error: "Not Found" });
-      const data = await fs.readFile(file).catch(() => null);
-      if (!data) return send(404, { error: "Not Found" });
-      return send(200, data, TYPES[path.extname(file)] ?? "application/octet-stream");
+      const { data, type } = await serveStatic(req, url);
+      // Service Worker は更新をすぐ反映させるため、毎回確認させる
+      return send(200, data, type, { "Cache-Control": "no-cache", ...(url.pathname === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}) });
     } catch (e) {
-      logger.error?.(e);
-      return send(500, { error: "サーバーエラーが発生しました" });
+      const status = e instanceof HttpError ? e.status : 500;
+      if (status === 500) logger.error?.(e);
+      const message = status === 500 ? "サーバーエラーが発生しました" : e.message;
+      return send(status, JSON.stringify({ error: message }), "application/json; charset=utf-8", { "Cache-Control": "no-store", ...(e.headers ?? {}) });
     }
   });
+  server.requestTimeout = 15_000;
+  server.headersTimeout = 10_000;
+  return server;
 }

@@ -6,6 +6,9 @@
   <title>食べくらべ</title>
   <meta name="description" content="ホットペッパー・Google の店舗情報をまとめて見比べ、食べログ・一休へもすぐ飛べるグルメ検索">
   <link rel="icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#c2410c">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,40 +18,109 @@
   </header>
 
   <main>
-    <form id="search" class="search">
+    <form id="search" class="search" role="search">
       <div class="row">
-        <input id="keyword" name="keyword" type="search" placeholder="エリア・ジャンル・店名（例：渋谷 焼き鳥）" autocomplete="off" maxlength="100">
+        <input id="keyword" name="keyword" type="search" placeholder="例：博多 もつ鍋" aria-label="地名・料理・店名" autocomplete="off" maxlength="100">
         <button type="submit" class="primary">検索</button>
       </div>
-      <div class="row options">
-        <button type="button" id="locate" class="chip" aria-pressed="false">📍 現在地の周辺</button>
-        <label>範囲
-          <select id="radius">
-            <option value="300">300m</option>
-            <option value="500">500m</option>
-            <option value="1000" selected>1km</option>
-            <option value="3000">3km</option>
-          </select>
-        </label>
-        <label>並び順
-          <select id="sort">
-            <option value="recommend" selected>おすすめ順</option>
-            <option value="rating" data-needs="google">Google評価が高い順</option>
-            <option value="sources" data-needs="google">掲載サイトが多い順</option>
-            <option value="distance" data-needs="location">近い順</option>
-          </select>
-        </label>
+      <div class="row quick">
+        <button type="button" id="locate" class="chip" aria-pressed="false">📍 現在地</button>
+        <button type="button" id="toggle-options" class="chip" aria-expanded="true" aria-controls="options">条件 <span id="options-count"></span><span aria-hidden="true">▾</span></button>
+      </div>
+      <div id="options">
+        <div class="row options">
+          <label>範囲
+            <select id="radius">
+              <option value="300">300m</option>
+              <option value="500">500m</option>
+              <option value="1000" selected>1km</option>
+              <option value="3000">3km</option>
+            </select>
+          </label>
+          <label>予算
+            <select id="budget">
+              <option value="">指定なし</option>
+              <option value="1000">〜1,000円</option>
+              <option value="2000">〜2,000円</option>
+              <option value="3000">〜3,000円</option>
+              <option value="4000">〜4,000円</option>
+              <option value="5000">〜5,000円</option>
+              <option value="7000">〜7,000円</option>
+              <option value="10000">〜10,000円</option>
+            </select>
+          </label>
+          <label>並び順
+            <select id="sort">
+              <option value="recommend" selected>おすすめ順</option>
+              <option value="rating" data-needs="google">Google評価が高い順</option>
+              <option value="sources" data-needs="google">掲載サイトが多い順</option>
+              <option value="distance" data-needs="location">近い順</option>
+            </select>
+          </label>
+        </div>
+        <div class="row filters" id="filters" role="group" aria-label="こだわり条件"></div>
       </div>
     </form>
 
+    <section id="start" class="start" aria-label="はじめに">
+      <button type="button" id="start-locate" class="primary big">📍 近くのお店を探す</button>
+      <div id="recent-wrap" hidden>
+        <p class="hint">最近の検索</p>
+        <div id="recent" class="row"></div>
+      </div>
+    </section>
+
     <p id="notice" class="notice" hidden></p>
-    <p id="summary" class="summary" aria-live="polite"></p>
+    <div class="result-head">
+      <p id="summary" class="summary" aria-live="polite"></p>
+      <div class="view-toggle" role="group" aria-label="表示の切り替え" hidden id="view-toggle">
+        <button type="button" class="chip" data-view="list" aria-pressed="true">リスト</button>
+        <button type="button" class="chip" data-view="map" aria-pressed="false">地図</button>
+      </div>
+    </div>
+    <div id="map" class="map" hidden></div>
     <ul id="results" class="results"></ul>
+    <button type="button" id="more" class="more" hidden>もっと見る</button>
   </main>
 
+  <div id="tray" class="tray" hidden>
+    <span id="tray-count"></span>
+    <button type="button" id="tray-compare" class="primary">くらべる</button>
+    <button type="button" id="tray-share" class="chip">投票で決める</button>
+    <button type="button" id="tray-clear" class="chip" aria-label="候補をすべて外す">✕</button>
+  </div>
+  <p id="toast" class="toast" role="status" hidden></p>
+
+  <dialog id="compare" class="compare" aria-labelledby="compare-title">
+    <div class="compare-head">
+      <h2 id="compare-title" tabindex="-1">候補をくらべる</h2>
+      <button type="button" id="compare-share" class="chip">共有</button>
+      <button type="button" id="compare-close" class="chip" aria-label="閉じる">✕</button>
+    </div>
+    <div id="voter" class="voter" hidden>
+      <label>あなたの名前 <input id="voter-name" maxlength="20" autocomplete="nickname" placeholder="例：たろう"></label>
+      <span id="poll-info" class="poll-info"></span>
+      <button type="button" id="poll-refresh" class="chip">更新</button>
+    </div>
+    <div class="compare-scroll"><table id="compare-table"></table></div>
+  </dialog>
+
+  <dialog id="share-dialog" class="sheet" aria-labelledby="share-title">
+    <form id="share-form">
+      <h2 id="share-title">投票ページを作る</h2>
+      <p class="hint">候補のお店をリンクで送り、みんなに「ここがいい」を投票してもらえます（30日間有効・登録不要）。</p>
+      <label>タイトル <input id="share-name" maxlength="40" required placeholder="例：金曜の飲み会" autocomplete="off"></label>
+      <div class="row end">
+        <button type="button" id="share-cancel" class="chip">やめる</button>
+        <button type="submit" class="primary">作成する</button>
+      </div>
+    </form>
+  </dialog>
+
   <footer>
-    <span id="credit">Powered by <a href="http://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。
+    <span id="credit">Powered by <a href="https://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。営業状態はホットペッパーの営業時間から判定しています（祝日は考慮していません）。
   </footer>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script src="app.js" type="module"></script>
 </body>
 </html>

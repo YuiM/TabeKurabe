@@ -1,0 +1,100 @@
+// ホットペッパーの営業時間の文章から「今開いているか」を判定する。
+// 例：「月～金: 11:30～14:30 （料理L.O. 14:00）17:00～23:30 土: 16:00～翌3:00」
+// 祝日は判定できない（祝日の一覧を持たない）ため、曜日だけで判定する。
+const DAY_CHARS = "日月火水木金土"; // Date#getUTCDay() の順
+const JST = 9 * 60 * 60 * 1000;
+
+function normalize(text) {
+  return String(text ?? "")
+    .normalize("NFKC")
+    .replace(/[〜～~]/g, "~")
+    .replace(/\([^)]*\)/g, " ") // （料理L.O. …）などの注記を除く
+    .replace(/[\s　]+/g, " ");
+}
+
+function parseDays(spec) {
+  const days = new Set();
+  for (const part of spec.split(/[、,・]/).map((p) => p.trim()).filter(Boolean)) {
+    if (/^祝/.test(part)) continue; // 祝日・祝前日は判定しない
+    const range = part.match(/^([日月火水木金土])~([日月火水木金土])$/);
+    if (range) {
+      let d = DAY_CHARS.indexOf(range[1]);
+      const end = DAY_CHARS.indexOf(range[2]);
+      for (let i = 0; i < 7; i++) { days.add(d); if (d === end) break; d = (d + 1) % 7; }
+      continue;
+    }
+    const single = part.match(/^([日月火水木金土])(?:曜日?)?$/);
+    if (single) days.add(DAY_CHARS.indexOf(single[1]));
+  }
+  return days;
+}
+
+function parseRanges(text) {
+  const ranges = [];
+  for (const m of text.matchAll(/(翌)?(\d{1,2}):(\d{2})\s*~\s*(翌)?(\d{1,2}):(\d{2})/g)) {
+    const start = Number(m[2]) * 60 + Number(m[3]) + (m[1] ? 1440 : 0);
+    let end = Number(m[5]) * 60 + Number(m[6]) + (m[4] ? 1440 : 0);
+    if (end <= start) end += 1440; // 「22:00～2:00」のように翌が省略されている場合
+    ranges.push([start, end]);
+  }
+  return ranges;
+}
+
+// 戻り値：曜日(0-6) → その日に始まる営業時間帯 [開始分, 終了分] の配列。読めなければ null
+export function parseHours(text) {
+  const t = normalize(text);
+  const schedule = new Map();
+  const seg = /([日月火水木金土祝前、,・~]+)\s*:\s*((?:\s*翌?\d{1,2}:\d{2}\s*~\s*翌?\d{1,2}:\d{2})+)/g;
+  let found = false;
+  for (const m of t.matchAll(seg)) {
+    const days = parseDays(m[1]);
+    const ranges = parseRanges(m[2]);
+    if (!ranges.length) continue;
+    found = true;
+    for (const d of days) schedule.set(d, [...(schedule.get(d) ?? []), ...ranges]);
+  }
+  if (!found) {
+    // 曜日の指定がなく時間だけ書かれている場合は毎日とみなす
+    const ranges = parseRanges(t);
+    if (!ranges.length) return null;
+    for (let d = 0; d < 7; d++) schedule.set(d, ranges);
+  }
+  return schedule;
+}
+
+const fmt = (min) => {
+  const m = ((min % 1440) + 1440) % 1440;
+  return `${min >= 1440 ? "翌" : ""}${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+};
+
+// 定休日の欄が「月」「月、火」「水曜日」のように曜日だけのときに、その曜日を返す
+function closedDays(closeText) {
+  const t = normalize(closeText).trim();
+  if (!/^[日月火水木金土](曜日?)?([、,・ ][日月火水木金土](曜日?)?)*$/.test(t)) return new Set();
+  return parseDays(t.replace(/曜日?/g, "").replace(/ /g, "、"));
+}
+
+// state: open（営業中）/ later（今日このあと開く）/ ended（今日は終了）/ closed（今日は休み）/ unknown
+export function openStatus(openText, closeText, now = Date.now()) {
+  const schedule = parseHours(openText);
+  if (!schedule) return { state: "unknown", label: null, today: null };
+  const jst = new Date(now + JST);
+  const day = jst.getUTCDay();
+  const minute = jst.getUTCHours() * 60 + jst.getUTCMinutes();
+  const today = schedule.get(day) ?? [];
+  const yesterday = schedule.get((day + 6) % 7) ?? [];
+  const todayText = today.length ? today.map(([s, e]) => `${fmt(s)}〜${fmt(e)}`).join(" / ") : "休み";
+
+  // 前日から深夜まで続いている営業
+  for (const [s, e] of yesterday) {
+    if (e > 1440 && minute + 1440 >= s && minute + 1440 < e) return { state: "open", label: `営業中・${fmt(e - 1440)}まで`, today: todayText };
+  }
+  for (const [s, e] of today) {
+    if (minute >= s && minute < e) return { state: "open", label: `営業中・${fmt(e)}まで`, today: todayText };
+  }
+  const next = today.map(([s]) => s).filter((s) => s > minute).sort((a, b) => a - b)[0];
+  if (next !== undefined) return { state: "later", label: `${fmt(next)}から`, today: todayText };
+  if (today.length) return { state: "ended", label: "本日の営業は終了", today: todayText };
+  if (closedDays(closeText).has(day) || schedule.size) return { state: "closed", label: "本日定休", today: todayText };
+  return { state: "unknown", label: null, today: null };
+}

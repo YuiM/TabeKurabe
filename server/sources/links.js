@@ -11,17 +11,36 @@ const PREFS = {
   熊本県: "kumamoto", 大分県: "oita", 宮崎県: "miyazaki", 鹿児島県: "kagoshima", 沖縄県: "okinawa",
 };
 
-// ホットペッパーの店名に付きがちな「業態の飾り」。食べログの店名には含まれないことが多い
+// ホットペッパーの店名には、店名の前に宣伝文句や業態が付くことが多い。
+// 例：「宴会飲み放題無制限 はかた料理専門店 はかた商店 志木店」→ 店名は「はかた商店」
 const GENERIC = /^(個室|完全個室|全席個室)?(居酒屋|大衆居酒屋|酒場|焼肉|焼鳥|焼き鳥|炭火焼鳥|炭火焼き鳥|串焼き|串カツ|もつ鍋|しゃぶしゃぶ|寿司|鮨|ラーメン|中華|中華料理|韓国料理|イタリアン|フレンチ|スペインバル|バル|ダイニング|ダイニングバー|和食|創作和食|創作料理|海鮮|肉バル|食べ放題|飲み放題|カフェ|バー)$/;
+// 宣伝文句らしい語（これを含む語は店名として使わない）
+const PROMO = /(飲み放題|食べ放題|無制限|個室|宴会|喫煙|禁煙|貸切|専門店|料理店|居酒屋|名物|自慢|×|[!！♪★☆])/;
+// 支店名（「渋谷店」「本店」「駅前店」など）。「商店」「飯店」「酒店」は店名の一部なので除く
+const BRANCH = /^(?!.*(商店|飯店|酒店|専門店|料理店|名店)$).+店$/;
+// 場所を表す語（「キャナルシティ博多前」「博多駅筑紫口」など）も支店名と同じに扱う
+const PLACE = /^.{2,}(前|駅|口|通り|周辺|近く)$/;
+const ASCII = /^[\x20-\x7e]+$/;
 
 // 食べログの検索は「店名にその文字列を含む」で絞り込むため、店名の核になる語だけを使う
 export function coreName(name = "") {
   const tokens = name.normalize("NFKC")
     .replace(/[【\[(（].*?[】\])）]/g, " ")
+    .replace(/[-~〜][^-~〜\s]+[-~〜]/g, " ") // 「平成屋-へいせいや-」の読み仮名
     .split(/\s+/).filter(Boolean);
-  const core = tokens.filter((t) => !GENERIC.test(t) && !(t.length > 1 && /店$/.test(t)));
-  if (!core.length) return tokens.join(" ") || name;
-  return core.reduce((a, b) => (b.length > a.length ? b : a));
+  if (!tokens.length) return name;
+  if (tokens.every((t) => ASCII.test(t))) return tokens.join(" "); // 「LE BISTRO AKi」のような英字の店名はそのまま
+  const isBranch = (t) => BRANCH.test(t) || PLACE.test(t);
+  const isName = (t) => !GENERIC.test(t) && !PROMO.test(t) && !isBranch(t);
+  // 1. 支店名の直前の語（「はかた商店 志木店」→「はかた商店」）
+  const branchAt = tokens.findLastIndex((t, i) => i > 0 && isBranch(t));
+  if (branchAt > 0) {
+    for (let i = branchAt - 1; i >= 0; i--) if (isName(tokens[i])) return tokens[i];
+  }
+  // 2. 支店名がなければ、宣伝文句・業態を除いた語のうち最も長いもの
+  const names = tokens.filter(isName);
+  if (names.length) return names.reduce((a, b) => (b.length > a.length ? b : a));
+  return tokens.join(" ");
 }
 
 export function externalLinks(name, address = "") {

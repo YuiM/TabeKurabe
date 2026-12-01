@@ -1,0 +1,112 @@
+# 食べくらべ固有の Semgrep ルール（CI の security ワークフローで実行）
+# 画面は el()（createElement + textContent）で組み立て、HTML 文字列は使わない方針。
+# その方針から外れるコードを機械的に止める。
+rules:
+  - id: dangerous-html-sink
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      $SINK は使わないでください。画面は el() と textContent で組み立てます（XSS 対策）。
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation (XSS)"
+      owasp: "A03:2021 - Injection"
+      category: security
+    paths:
+      include: ["public/"]
+      exclude: ["public/vendor/"]
+    pattern-either:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+      - pattern: $EL.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+      - pattern: 'el($TAG, {..., innerHTML: $X, ...}, ...)'
+
+  - id: leaflet-html-string
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Leaflet の bindPopup / bindTooltip / setContent に文字列を組み立てて渡すと、HTML として解釈されます（XSS）。
+      店名などは DOM 要素（el() で作ったもの）か、要素を返す関数で渡してください。
+    metadata:
+      cwe: "CWE-79"
+      category: security
+    paths:
+      include: ["public/"]
+      exclude: ["public/vendor/"]
+    pattern-either:
+      - pattern: $M.bindPopup(`...${$X}...`, ...)
+      - pattern: $M.bindTooltip(`...${$X}...`, ...)
+      - pattern: $M.setContent(`...${$X}...`, ...)
+      - pattern: $M.bindPopup($A + $B, ...)
+      - pattern: $M.bindTooltip($A + $B, ...)
+      - pattern: $M.setContent($A + $B, ...)
+
+  - id: sql-built-with-template
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      SQL を ${...} や + で組み立てています。値は必ずプレースホルダ（?）で渡してください。
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+      category: security
+    paths:
+      include: ["server/"]
+    pattern-either:
+      - pattern: $DB.prepare(`...${$X}...`)
+      - pattern: $DB.exec(`...${$X}...`)
+      - pattern: $DB.prepare($A + $B)
+      - pattern: $DB.exec($A + $B)
+
+  - id: outbound-fetch-without-timeout
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      外部 API への fetch にタイムアウト（signal: AbortSignal.timeout(...)）がありません。
+      相手が応答しないと、サーバーの接続が溜まり続けます。
+    metadata:
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
+      category: security
+    paths:
+      include: ["server/sources/"]
+    patterns:
+      - pattern-either:
+          - pattern: fetch($URL)
+          - pattern: fetch($URL, {...})
+      - pattern-not: 'fetch($URL, {..., signal: $S, ...})'
+
+  - id: api-key-in-log
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      API キーをログに出しています。キーはログや応答に含めないでください。
+    metadata:
+      cwe: "CWE-532: Insertion of Sensitive Information into Log File"
+      category: security
+    paths:
+      include: ["server/"]
+    patterns:
+      - pattern-either:
+          - pattern: console.$F(..., $K, ...)
+          - pattern: logger.$F(..., $K, ...)
+          - pattern: console.$F(..., `...${$K}...`, ...)
+          - pattern: logger.$F(..., `...${$K}...`, ...)
+      - metavariable-regex:
+          metavariable: $K
+          # 変数名・プロパティ参照だけを対象にする（「HOTPEPPER_API_KEY が未設定です」のような案内文は対象外）
+          regex: ^(?i)[\w.]*(apikey|hotpepperkey|googlekey|api_key)\w*$
+
+  - id: server-outside-app
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      http.createServer を app.js 以外で使うと、セキュリティヘッダー・回数制限・CSRF 対策を通らないサーバーができます。
+    metadata:
+      category: security
+    paths:
+      include: ["server/"]
+      exclude: ["server/app.js"]
+    pattern: http.createServer(...)

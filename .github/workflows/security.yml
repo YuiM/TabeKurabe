@@ -1,0 +1,138 @@
+name: Security
+
+# SAST（Semgrep）・コンテナ検査（Trivy）・DAST（OWASP ZAP）
+# 運用ルールと結果の見方は docs/security-testing.md を参照
+# Actions は乗っ取り対策としてコミットの SHA で固定している（# の後ろは版。Dependabot が更新を提案する）
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 18 * * 0" # 毎週月曜 3:00（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Semgrep
+        run: pipx install semgrep==1.187.0
+      - name: Validate app rules
+        # ルールの YAML が壊れていると「0件」で素通りするため、先に検証する
+        run: semgrep scan --metrics=off --validate --config .semgrep/
+      - name: Scan (results go to the Security tab)
+        run: >
+          semgrep scan --metrics=off --exclude test --exclude data --exclude public/vendor
+          --config p/javascript --config p/nodejs --config p/owasp-top-ten --config p/secrets --config .semgrep/
+          --sarif --output semgrep.sarif
+      - name: Upload results
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - name: Gate — no findings allowed
+        run: >
+          semgrep scan --metrics=off --exclude test --exclude data --exclude public/vendor
+          --config p/javascript --config p/nodejs --config p/owasp-top-ten --config p/secrets --config .semgrep/
+          --error --quiet
+
+  container:
+    name: Container scan (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image
+        run: docker build -t tabekurabe:scan .
+      - name: Scan (results go to the Security tab)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: tabekurabe:scan
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - name: Upload results
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+      - name: Gate — no fixable CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: tabekurabe:scan
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  dast-baseline:
+    name: DAST baseline (OWASP ZAP, passive)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the app (production mode, demo data)
+        run: |
+          docker build -t tabekurabe:scan .
+          docker run -d --name app -p 3100:3100 tabekurabe:scan
+          for i in $(seq 1 30); do curl -fs http://localhost:3100/healthz && break; sleep 1; done
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://localhost:3100/
+          rules_file_name: .zap/rules.tsv
+          # -I: 警告（WARN）では失敗させず、rules.tsv で FAIL にした項目だけで失敗させる
+          cmd_options: -a -I
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-baseline-report
+      - name: App logs
+        if: always()
+        run: docker logs app 2>&1 | tail -50
+
+  dast-api:
+    name: DAST API scan (OWASP ZAP, active)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the app (scan mode, demo data, fresh DB)
+        # 大量のリクエストで回数制限に止められないよう、スキャン専用に RATE_LIMIT_SCALE で緩める。
+        # この設定は NODE_ENV=production では起動エラーになるため、NODE_ENV=scan で起動する
+        run: |
+          docker build -t tabekurabe:scan .
+          docker run -d --name app -p 3100:3100 -e NODE_ENV=scan -e RATE_LIMIT_SCALE=100 tabekurabe:scan
+          for i in $(seq 1 30); do curl -fs http://localhost:3100/healthz && break; sleep 1; done
+      - name: Prepare scan spec (real poll ID)
+        # 投票の API を深く検査できるよう、実在する投票を作って仕様書の例に入れる。
+        # 仕様書はファイルのまま ZAP に渡す（URL で渡すと配信用サーバーまで検査対象になるため）
+        run: |
+          poll=$(curl -fs -H 'Content-Type: application/json' -d '{"title":"scan","ids":["demo-hp-0","demo-hp-1"]}' http://localhost:3100/api/polls | jq -r .id)
+          mkdir -p scan-specs
+          sed "s/POLL_ID/$poll/g" docs/openapi.yaml > scan-specs/openapi.yaml
+      - name: ZAP API scan
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
+        with:
+          target: scan-specs/openapi.yaml
+          format: openapi
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -a -I -z "-config connection.timeoutInSecs=15"
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-api-report
+      - name: No server errors during the scan
+        if: always()
+        run: |
+          docker logs app 2>&1 | grep -E "ERROR|status=5" | tail -20 || true
+          ! docker logs app 2>&1 | grep -qE "ERROR|status=5"
