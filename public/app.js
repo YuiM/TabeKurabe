@@ -56,8 +56,14 @@ function pickButton(shop) {
 }
 
 function renderTray() {
+  const before = $("tray-count").textContent;
   $("tray").hidden = shortlist.size === 0;
   $("tray-count").textContent = `候補${shortlist.size}店`;
+  if (before && before !== $("tray-count").textContent) {
+    $("tray").classList.remove("bump");
+    void $("tray").offsetWidth; // アニメーションをやり直す
+    $("tray").classList.add("bump");
+  }
 }
 
 function toast(message) {
@@ -71,39 +77,71 @@ function toast(message) {
 // ---- 検索結果のカード ----
 function card(shop) {
   const g = shop.google, hp = shop.hotpepper;
+  // いちばん知りたい「開いているか・いくらか・どれくらい遠いか」を1行に
   const facts = [
     hoursBadge(shop.hours),
-    g?.rating != null && el("span", {}, el("span", { className: "stars", textContent: `★ ${g.rating.toFixed(1)}` }), ` (${g.ratingCount.toLocaleString()}件)`),
-    hp?.budget && el("span", { textContent: `予算 ${hp.budget}` }),
-    g?.price && !hp?.budget && el("span", { textContent: `価格帯 ${g.price}` }),
+    g?.rating != null && el("span", { className: "stars", textContent: `★${g.rating.toFixed(1)}` }),
+    hp?.budget && el("span", { textContent: hp.budget.replace(/～/g, "〜") }),
+    g?.price && !hp?.budget && el("span", { textContent: g.price }),
     g?.openNow != null && !shop.hours && el("span", { textContent: g.openNow ? "営業中" : "営業時間外" }),
     shop.distance != null && el("span", { textContent: distanceText(shop.distance) }),
-  ];
+  ].filter(Boolean);
   // 住所の全文より、最寄り駅からの行き方の方が役に立つ
   const where = hp?.access || shop.address;
   return el("li", { className: "card" },
-    el("h2", { textContent: shop.name }),
-    shop.photo && el("img", { src: shop.photo, alt: "", loading: "lazy" }),
-    el("p", { className: "meta", textContent: [shop.genre, where].filter(Boolean).join("・") }),
-    el("p", { className: "facts" }, facts),
-    hp?.features && el("ul", { className: "tags", ariaLabel: "特徴" },
-      Object.entries(hp.features).filter(([, v]) => v).map(([k]) => el("li", { textContent: filterLabels[k] ?? k }))),
-    hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
-    el("div", { className: "links" }, pickButton(shop), siteLinks(shop)),
+    shop.photo
+      ? el("img", { className: "thumb", src: shop.photo, alt: "", loading: "lazy", width: 96, height: 96 })
+      : el("div", { className: "thumb empty", ariaHidden: "true", textContent: "🍽" }),
+    el("div", { className: "body" },
+      el("h2", { textContent: shop.name }),
+      el("p", { className: "facts" }, facts),
+      el("p", { className: "meta", textContent: [shop.genre, where].filter(Boolean).join("・") }),
+      hp?.features && el("ul", { className: "tags", ariaLabel: "特徴" },
+        Object.entries(hp.features).filter(([, v]) => v).map(([k]) => el("li", { textContent: filterLabels[k] ?? k }))),
+      hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
+    ),
+    el("div", { className: "actions" }, pickButton(shop), el("nav", { className: "sites", ariaLabel: `${shop.name}をほかのサイトで見る` }, siteLinks(shop))),
   );
 }
 
 function siteLinks(shop) {
   const link = (cls, label, href, isData) => href && el("a", {
-    className: `${cls}${isData ? " data" : ""}`, href, target: "_blank", rel: "noopener noreferrer", textContent: label,
-    title: isData ? "このアプリに情報を取り込んでいるサイト" : "店名で検索した結果を開きます",
+    className: cls, href, target: "_blank", rel: "noopener noreferrer", textContent: label,
+    title: isData ? "このアプリに情報を取り込んでいるサイトの店舗ページ" : "店名で検索した結果を開きます",
   });
   return [
     link("hotpepper", "ホットペッパー", shop.hotpepper?.url, true),
     link("google", "Googleマップ", shop.google?.url, true),
-    link("tabelog", "食べログで見る", shop.links.tabelog),
-    link("ikyu", "一休で探す", shop.links.ikyu),
+    link("tabelog", "食べログ", shop.links.tabelog),
+    link("ikyu", "一休", shop.links.ikyu),
   ];
+}
+
+// 検索中はカードの形だけ先に出し、何が起きているか分かるようにする
+function showSkeleton() {
+  $("results").replaceChildren(...Array.from({ length: 4 }, () => el("li", { className: "card skeleton", ariaHidden: "true" },
+    el("div", { className: "thumb" }), el("div", { className: "body" }, el("span"), el("span"), el("span")))));
+}
+
+// 0件のとき：次にできることを出す
+function emptyState() {
+  const actions = [];
+  if (activeFilters.size || $("budget").value) {
+    actions.push(el("button", { type: "button", className: "chip", textContent: "条件をすべて外す", onclick: () => {
+      activeFilters.clear();
+      $("budget").value = "";
+      for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", "false");
+      updateOptionsCount();
+      search();
+    } }));
+  }
+  if (position && Number($("radius").value) < 3000) {
+    actions.push(el("button", { type: "button", className: "chip", textContent: "範囲を3kmに広げる", onclick: () => { $("radius").value = "3000"; search(); } }));
+  }
+  return el("li", { className: "empty" },
+    el("p", { className: "empty-title", textContent: "条件に合うお店が見つかりませんでした" }),
+    el("p", { className: "hint", textContent: actions.length ? "条件をゆるめると見つかるかもしれません" : "キーワードを変えて探してみてください" }),
+    el("div", { className: "row center" }, actions));
 }
 
 // ---- 比較表 ----
@@ -412,9 +450,11 @@ async function search({ more = false, collapse = false } = {}) {
     // スマホでは検索したら条件を畳み、結果を広く見せる（条件チップを続けて選んでいる間は畳まない）
     if (collapse && narrow.matches) setOptionsOpen(false);
     $("summary").textContent = "検索中…";
-    showResults([]);
+    lastResults = [];
+    showSkeleton();
   }
   $("more").hidden = true;
+  setBusy(true);
   try {
     const data = await api(`/api/search?${params}`);
     const notes = [];
@@ -423,12 +463,23 @@ async function search({ more = false, collapse = false } = {}) {
     $("notice").hidden = !notes.length;
     $("notice").textContent = notes.join(" / ");
     showResults(data.results, { append: more });
+    if (!lastResults.length) $("results").replaceChildren(emptyState());
     $("summary").textContent = summaryText(data, lastResults.length);
     $("more").hidden = !data.hasMore;
   } catch (e) {
     $("summary").textContent = e.message;
     if (more) currentPage -= 1;
+    else $("results").replaceChildren();
+  } finally {
+    setBusy(false);
   }
+}
+
+function setBusy(busy) {
+  $("results").setAttribute("aria-busy", String(busy));
+  form.querySelector("button[type=submit]").disabled = busy;
+  $("more").disabled = busy;
+  $("more").textContent = busy && currentPage > 1 ? "読み込み中…" : "もっと見る";
 }
 
 // ---- 条件の開閉（スマホでは検索後に畳む） ----
