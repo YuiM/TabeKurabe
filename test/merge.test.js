@@ -56,6 +56,8 @@ test("外部リンク：店名の核になる語と都道府県で検索する",
   assert.equal(coreName("極味や 福岡パルコ店"), "極味や");
   assert.equal(coreName("九州蔵 くすぞう 渋谷店"), "くすぞう");
   assert.equal(coreName("鳥物語 渋谷店"), "鳥物語");
+  assert.equal(coreName("博多もつ鍋 いっとく家 キャナルシティ博多前"), "いっとく家");
+  assert.equal(coreName("黒船 博多本店"), "黒船");
   const l = externalLinks("居酒屋 鶏なか", "東京都渋谷区宇田川町1-1");
   assert.equal(l.tabelog, `https://tabelog.com/tokyo/rstLst/?sw=${encodeURIComponent("鶏なか")}`);
   assert.ok(l.ikyu.includes(encodeURIComponent("site:restaurant.ikyu.com 鶏なか 渋谷区")));

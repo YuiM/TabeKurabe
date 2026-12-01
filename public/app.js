@@ -5,6 +5,8 @@ let filterLabels = {};
 const activeFilters = new Set();
 const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
+const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
+const narrow = window.matchMedia("(max-width: 700px)");
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -12,15 +14,21 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const storage = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* 保存できない環境では何もしない */ } },
+};
+const readJson = (k, fallback) => { try { return JSON.parse(storage.get(k) ?? "") ?? fallback; } catch { return fallback; } };
+
+const distanceText = (m) => (m == null ? null : `${m < 1000 ? `${m}m` : `${(m / 1000).toFixed(1)}km`}・徒歩${Math.max(1, Math.round(m / 80))}分`);
+const hoursBadge = (hours) => hours?.label && el("span", { className: `status ${hours.state}`, textContent: hours.label });
+
 // ---- 候補リスト（この端末のブラウザに保存） ----
 const STORE_KEY = "tabekurabe.shortlist";
-const shortlist = new Map();
-try {
-  for (const s of JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]")) shortlist.set(s.key, s);
-} catch { /* 保存領域が使えない環境ではメモリ上だけで動かす */ }
+const shortlist = new Map(readJson(STORE_KEY, []).map((s) => [s.key, s]));
 
 function saveShortlist() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify([...shortlist.values()])); } catch { /* 無視 */ }
+  storage.set(STORE_KEY, JSON.stringify([...shortlist.values()]));
   renderTray();
   for (const btn of document.querySelectorAll("[data-pick]")) syncPickButton(btn);
   restyleMarkers();
@@ -36,12 +44,20 @@ function togglePick(shop) {
 function syncPickButton(btn) {
   const on = shortlist.has(btn.dataset.pick);
   btn.setAttribute("aria-pressed", String(on));
-  btn.textContent = on ? "✓ 候補に追加済み" : "＋ 候補に入れる";
+  btn.textContent = on ? "✓ 候補" : "＋ 候補に入れる";
+}
+
+function pickButton(shop) {
+  const pick = el("button", { type: "button", className: "pick" });
+  pick.dataset.pick = shop.key;
+  pick.addEventListener("click", () => togglePick(shop));
+  syncPickButton(pick);
+  return pick;
 }
 
 function renderTray() {
   $("tray").hidden = shortlist.size === 0;
-  $("tray-count").textContent = `候補 ${shortlist.size}店`;
+  $("tray-count").textContent = `候補${shortlist.size}店`;
 }
 
 function toast(message) {
@@ -49,32 +65,31 @@ function toast(message) {
   t.textContent = message;
   t.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { t.hidden = true; }, 2500);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 3000);
 }
 
 // ---- 検索結果のカード ----
 function card(shop) {
   const g = shop.google, hp = shop.hotpepper;
   const facts = [
-    g?.rating != null && el("span", {}, el("span", { className: "stars", textContent: `★ ${g.rating.toFixed(1)}` }), ` (${g.ratingCount.toLocaleString()}件・Google)`),
+    hoursBadge(shop.hours),
+    g?.rating != null && el("span", {}, el("span", { className: "stars", textContent: `★ ${g.rating.toFixed(1)}` }), ` (${g.ratingCount.toLocaleString()}件)`),
     hp?.budget && el("span", { textContent: `予算 ${hp.budget}` }),
     g?.price && !hp?.budget && el("span", { textContent: `価格帯 ${g.price}` }),
-    g?.openNow != null && el("span", { textContent: g.openNow ? "営業中" : "営業時間外" }),
-    shop.distance != null && el("span", { textContent: shop.distance < 1000 ? `${shop.distance}m` : `${(shop.distance / 1000).toFixed(1)}km` }),
+    g?.openNow != null && !shop.hours && el("span", { textContent: g.openNow ? "営業中" : "営業時間外" }),
+    shop.distance != null && el("span", { textContent: distanceText(shop.distance) }),
   ];
-  const pick = el("button", { type: "button", className: "pick" });
-  pick.dataset.pick = shop.key;
-  pick.addEventListener("click", () => togglePick(shop));
-  syncPickButton(pick);
+  // 住所の全文より、最寄り駅からの行き方の方が役に立つ
+  const where = hp?.access || shop.address;
   return el("li", { className: "card" },
     el("h2", { textContent: shop.name }),
     shop.photo && el("img", { src: shop.photo, alt: "", loading: "lazy" }),
-    el("p", { className: "meta", textContent: [shop.genre, shop.address].filter(Boolean).join("・") }),
+    el("p", { className: "meta", textContent: [shop.genre, where].filter(Boolean).join("・") }),
     el("p", { className: "facts" }, facts),
     hp?.features && el("ul", { className: "tags", ariaLabel: "特徴" },
       Object.entries(hp.features).filter(([, v]) => v).map(([k]) => el("li", { textContent: filterLabels[k] ?? k }))),
     hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
-    el("div", { className: "links" }, pick, siteLinks(shop)),
+    el("div", { className: "links" }, pickButton(shop), siteLinks(shop)),
   );
 }
 
@@ -94,24 +109,27 @@ function siteLinks(shop) {
 // ---- 比較表 ----
 const yn = (v) => (v === true ? "○" : v === false ? "×" : "—");
 const ROWS = [
-  ["ジャンル", (s) => s.genre],
+  ["今日の営業", (s) => s.hours?.label ? `${s.hours.label}${s.hours.today && s.hours.today !== "休み" ? `（${s.hours.today}）` : ""}` : null],
+  ["距離", (s) => distanceText(s.distance)],
+  ["アクセス", (s) => s.hotpepper?.access],
   ["予算", (s) => s.hotpepper?.budget ?? s.google?.price],
   ["平均予算", (s) => s.hotpepper?.budgetAverage],
   ["Google評価", (s) => s.google?.rating != null ? `★${s.google.rating.toFixed(1)}（${s.google.ratingCount}件）` : null],
-  ["アクセス", (s) => s.hotpepper?.access],
-  ["営業時間", (s) => s.hotpepper?.open],
+  ["ジャンル", (s) => s.genre],
   ["定休日", (s) => s.hotpepper?.close],
   ["席数", (s) => s.hotpepper?.capacity ? `${s.hotpepper.capacity}席` : null],
   ["個室", (s) => yn(s.hotpepper?.features?.private_room)],
   ["飲み放題", (s) => yn(s.hotpepper?.features?.free_drink)],
   ["禁煙", (s) => s.hotpepper?.nonSmoking],
   ["カード", (s) => yn(s.hotpepper?.features?.card)],
-  ["ランチ", (s) => yn(s.hotpepper?.features?.lunch)],
   ["23時以降", (s) => yn(s.hotpepper?.features?.midnight)],
+  ["ランチ", (s) => yn(s.hotpepper?.features?.lunch)],
 ];
 
+let compareKind = null; // shortlist（自分の候補）/ poll（投票）/ shared（共有リンク）
 function openCompare(shops, { title = "候補をくらべる", shared = false, poll = null } = {}) {
   const dialog = $("compare");
+  compareKind = poll ? "poll" : shared ? "shared" : "shortlist";
   $("compare-title").textContent = title;
   renderVoter(poll);
   const leader = poll ? Math.max(0, ...Object.values(poll.tally)) : 0;
@@ -122,7 +140,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
       shared ? null : el("button", { type: "button", className: "remove", textContent: "外す", onclick: () => {
         shortlist.delete(s.key);
         saveShortlist();
-        shortlist.size ? openCompare([...shortlist.values()]) : dialog.close();
+        shortlist.size ? openCompare(shops.filter((x) => x.key !== s.key)) : dialog.close();
       } }),
     )));
   const body = ROWS
@@ -142,16 +160,27 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
       return el("td", { className: n && n === leader ? "lead" : "" }, btn, names && el("small", { className: "voters", textContent: names }));
     }));
   $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, body, links));
-  $("compare-share").hidden = shared;
+  // 投票ページでは「共有」でこのページのリンクを送る。共有リンク（?ids=）を開いた人には出さない
+  $("compare-share").hidden = shared && !poll;
   if (!dialog.open) dialog.showModal();
+}
+
+// 候補は保存した時点の情報なので、開くたびに最新の営業状態などを取り直す
+async function compareShortlist() {
+  const shops = [...shortlist.values()];
+  openCompare(shops);
+  const ids = shops.filter((s) => s.hotpepper).map((s) => s.id);
+  if (!ids.length) return;
+  try {
+    const data = await api(`/api/search?ids=${encodeURIComponent(ids.join(","))}`);
+    const fresh = new Map(data.results.map((r) => [r.id, r]));
+    const updated = shops.map((s) => (fresh.has(s.id) ? { ...fresh.get(s.id), key: s.key, distance: s.distance } : s));
+    if ($("compare").open && compareKind === "shortlist") openCompare(updated);
+  } catch { /* 取り直せなくても保存した情報で比べられる */ }
 }
 
 // ---- 投票 ----
 const VOTER_KEY = "tabekurabe.voter", NAME_KEY = "tabekurabe.name";
-const storage = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch { /* 無視 */ } },
-};
 const voterToken = (() => {
   let t = storage.get(VOTER_KEY);
   if (!/^[a-f0-9]{32}$/.test(t ?? "")) { t = crypto.randomUUID().replaceAll("-", ""); storage.set(VOTER_KEY, t); }
@@ -162,8 +191,7 @@ function renderVoter(poll) {
   $("voter").hidden = !poll;
   if (!poll) return;
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
-  const total = poll.voters.length;
-  $("poll-info").textContent = `${total}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
+  $("poll-info").textContent = `${poll.voters.length}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
 }
 
 async function api(path, { method = "GET", body } = {}) {
@@ -178,6 +206,8 @@ async function api(path, { method = "GET", body } = {}) {
 }
 
 let currentPoll = null;
+let pollShops = [];
+
 async function castVote(poll, shopId, shops) {
   const name = $("voter-name").value.trim();
   if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
@@ -195,7 +225,8 @@ async function castVote(poll, shopId, shops) {
   }
 }
 
-async function loadPoll(id) {
+async function loadPoll(id, { justCreated = false } = {}) {
+  hideStart();
   $("summary").textContent = "投票を読み込み中…";
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(id)}`);
@@ -204,11 +235,15 @@ async function loadPoll(id) {
     showResults(data.results);
     pollShops = data.results;
     openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
+    // 比較表を閉じても投票に戻れるように
+    $("notice").hidden = false;
+    $("notice").replaceChildren(`「${currentPoll.title}」の投票ページです。`,
+      el("button", { type: "button", className: "chip", textContent: "投票を開く", onclick: refreshPoll }));
+    if (justCreated) toast("投票ページを作りました。「共有」からリンクを送ってください");
   } catch (e) {
     $("summary").textContent = e.message;
   }
 }
-let pollShops = [];
 
 async function refreshPoll() {
   if (!currentPoll) return;
@@ -218,40 +253,53 @@ async function refreshPoll() {
   } catch (e) { toast(e.message); }
 }
 
-// ---- 共有（幹事モード）：投票ページを作ってリンクを送る ----
-async function shareShortlist() {
+// ---- 共有（幹事モード）：投票ページを作り、作った人もそのページへ移動する ----
+function openShareDialog() {
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
-  if (!ids.length) return toast("共有できるのはホットペッパーに載っている店だけです");
-  const title = (window.prompt("投票のタイトル（例：金曜の飲み会）", "お店の候補") ?? "").trim();
+  if (!ids.length) return toast("投票にできるのはホットペッパーに載っている店だけです");
+  $("share-name").value = storage.get("tabekurabe.lastTitle") ?? "";
+  $("share-dialog").showModal();
+  $("share-name").focus();
+}
+
+async function createPoll(e) {
+  e.preventDefault();
+  const title = $("share-name").value.trim();
   if (!title) return;
-  let url;
+  const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   try {
     const { id } = await api("/api/polls", { method: "POST", body: { title, ids } });
-    url = `${location.origin}/?poll=${encodeURIComponent(id)}`;
-  } catch (e) {
-    return toast(e.message);
+    storage.set("tabekurabe.lastTitle", title);
+    $("share-dialog").close();
+    if ($("compare").open) $("compare").close();
+    history.pushState(null, "", `/?poll=${encodeURIComponent(id)}`);
+    await loadPoll(id, { justCreated: true });
+  } catch (err) {
+    toast(err.message);
   }
-  const skipped = shortlist.size - ids.length;
-  const note = skipped ? `（ホットペッパーにない${skipped}店は含まれません）` : "";
+}
+
+async function shareCurrentPage() {
+  const url = location.href;
+  const title = currentPoll ? `食べくらべ：${currentPoll.title}` : "食べくらべ";
   try {
     if (navigator.share) {
-      await navigator.share({ title: `食べくらべ：${title}`, text: "どのお店がいいか投票してください", url });
+      await navigator.share({ title, text: "どのお店がいいか投票してください", url });
       return;
     }
     await navigator.clipboard.writeText(url);
-    toast(`共有リンクをコピーしました${note}`);
-  } catch (e) {
-    if (e?.name === "AbortError") return;
-    window.prompt("このリンクを送ってください", url);
+    toast("リンクをコピーしました");
+  } catch (err) {
+    if (err?.name === "AbortError") return;
+    toast(`このリンクを送ってください：${url}`);
   }
 }
 
 async function loadShared(ids) {
+  hideStart();
   $("summary").textContent = "共有された候補を読み込み中…";
   try {
-    const res = await fetch(`/api/search?ids=${encodeURIComponent(ids)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "読み込めませんでした");
+    const data = await api(`/api/search?ids=${encodeURIComponent(ids)}`);
     $("summary").textContent = `共有された候補 ${data.results.length}店`;
     showResults(data.results);
     if (data.results.length) openCompare(data.results, { title: "共有された候補をくらべる", shared: true });
@@ -266,16 +314,17 @@ let view = "list";
 let map = null, markerLayer = null;
 const markers = new Map(); // shop.key → 地図上のマーカー
 const markerStyle = (picked) => ({
-  radius: picked ? 10 : 8, weight: 2, color: "#9a3412", fillColor: picked ? "#c2410c" : "#fdba74", fillOpacity: 0.9,
+  radius: picked ? 9 : 7, weight: 2, color: "#9a3412", fillColor: picked ? "#c2410c" : "#fdba74", fillOpacity: 0.9,
 });
 function restyleMarkers() {
-  for (const [key, m] of markers) { m.setStyle(markerStyle(shortlist.has(key))); m.setRadius(shortlist.has(key) ? 10 : 8); }
+  for (const [key, m] of markers) { const p = shortlist.has(key); m.setStyle(markerStyle(p)); m.setRadius(p ? 9 : 7); if (p) m.bringToFront(); }
 }
 
-function showResults(results) {
-  lastResults = results;
-  $("results").replaceChildren(...results.map(card));
-  $("view-toggle").hidden = !results.some((r) => r.lat != null);
+function showResults(results, { append = false } = {}) {
+  lastResults = append ? [...lastResults, ...results] : results;
+  if (append) $("results").append(...results.map(card));
+  else $("results").replaceChildren(...results.map(card));
+  $("view-toggle").hidden = !lastResults.some((r) => r.lat != null);
   if (view === "map") renderMap();
 }
 
@@ -288,12 +337,14 @@ function setView(next) {
 }
 
 function popupContent(shop) {
-  const pick = el("button", { type: "button", className: "pick" });
-  pick.dataset.pick = shop.key;
-  pick.addEventListener("click", () => togglePick(shop));
-  syncPickButton(pick);
-  const detail = [shop.genre, shop.hotpepper?.budget, shop.google?.rating != null && `★${shop.google.rating.toFixed(1)}`].filter(Boolean).join("・");
-  return el("div", { className: "map-popup" }, el("strong", { textContent: shop.name }), el("p", { textContent: detail }), pick);
+  const detail = [shop.hotpepper?.budget, distanceText(shop.distance)].filter(Boolean).join("・");
+  return el("div", { className: "map-popup" },
+    shop.photo && el("img", { src: shop.photo, alt: "" }),
+    el("strong", { textContent: shop.name }),
+    el("p", {}, hoursBadge(shop.hours), " ", detail),
+    el("div", { className: "links" }, pickButton(shop),
+      shop.hotpepper?.url && el("a", { className: "hotpepper data", href: shop.hotpepper.url, target: "_blank", rel: "noopener noreferrer", textContent: "詳しく" })),
+  );
 }
 
 function renderMap() {
@@ -304,6 +355,7 @@ function renderMap() {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
     }).addTo(map);
+    map.createPane("here").style.zIndex = 650; // 現在地は店のマーカーより上に出す
     markerLayer = L.layerGroup().addTo(map);
   }
   map.invalidateSize();
@@ -313,43 +365,95 @@ function renderMap() {
   for (const shop of lastResults) {
     if (shop.lat == null || shop.lng == null) continue;
     const marker = L.circleMarker([shop.lat, shop.lng], markerStyle(shortlist.has(shop.key)))
-      .bindPopup(() => popupContent(shop)).addTo(markerLayer);
+      .bindPopup(() => popupContent(shop), { maxWidth: 240 }).addTo(markerLayer);
     markers.set(shop.key, marker);
     points.push([shop.lat, shop.lng]);
   }
+  restyleMarkers();
   if (position) {
     const here = [Number(position.lat), Number(position.lng)];
-    L.circleMarker(here, { radius: 6, color: "#1a73e8", fillColor: "#1a73e8", fillOpacity: 1 }).bindTooltip("現在地").addTo(markerLayer);
+    L.circleMarker(here, { pane: "here", radius: 9, weight: 3, color: "#fff", fillColor: "#1a73e8", fillOpacity: 1 })
+      .bindTooltip("現在地", { permanent: true, direction: "top", offset: [0, -8], pane: "here" }).addTo(markerLayer);
     points.push(here);
   }
   if (points.length) map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
 }
 
 // ---- 検索 ----
-async function search() {
+let currentParams = null, currentPage = 1;
+
+function buildParams() {
   const params = new URLSearchParams({ keyword: $("keyword").value.trim(), radius: $("radius").value, sort: $("sort").value });
   if (position) { params.set("lat", position.lat); params.set("lng", position.lng); }
-  if (activeFilters.size) params.set("filters", [...activeFilters].join(","));
+  const filters = [...activeFilters].filter((f) => f !== OPEN_NOW);
+  if (filters.length) params.set("filters", filters.join(","));
+  if (activeFilters.has(OPEN_NOW)) params.set("open_now", "1");
   if ($("budget").value) params.set("budget_max", $("budget").value);
-  if (!params.get("keyword") && !position) { $("summary").textContent = "キーワードを入れるか「現在地の周辺」を選んでください"; return; }
-  $("summary").textContent = "検索中…";
-  showResults([]);
+  return params;
+}
+
+function summaryText(data, count) {
+  const where = data.area ? `${data.area.pref && data.area.pref !== data.area.name ? `${data.area.pref}・` : ""}${data.area.name}で ` : position ? "現在地の周辺で " : "";
+  const sources = data.status.filter((s) => s.ok).map((s) => s.source);
+  const via = sources.length > 1 ? `（${sources.map((s) => SOURCE_LABEL[s]).join("・")}）` : "";
+  return `${where}${count}店${via}`;
+}
+
+async function search({ more = false, collapse = false } = {}) {
+  const params = more ? new URLSearchParams(currentParams) : buildParams();
+  if (!params.get("keyword") && !position) { $("summary").textContent = "キーワードを入れるか「現在地」を選んでください"; return; }
+  currentPage = more ? currentPage + 1 : 1;
+  params.set("page", String(currentPage));
+  if (!more) {
+    currentParams = new URLSearchParams(params);
+    currentParams.delete("page");
+    hideStart();
+    rememberSearch(params.get("keyword"));
+    // スマホでは検索したら条件を畳み、結果を広く見せる（条件チップを続けて選んでいる間は畳まない）
+    if (collapse && narrow.matches) setOptionsOpen(false);
+    $("summary").textContent = "検索中…";
+    showResults([]);
+  }
+  $("more").hidden = true;
   try {
-    const res = await fetch(`/api/search?${params}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "検索に失敗しました");
+    const data = await api(`/api/search?${params}`);
     const notes = [];
     if (data.demo) notes.push("デモモードです（API キー未設定のため架空のサンプル店舗を表示しています）");
     for (const s of data.status.filter((s) => !s.ok)) notes.push(`${SOURCE_LABEL[s.source]} から取得できませんでした：${s.error}`);
     $("notice").hidden = !notes.length;
     $("notice").textContent = notes.join(" / ");
-    const counts = data.status.filter((s) => s.ok).map((s) => `${SOURCE_LABEL[s.source]} ${s.count}件`).join("・");
-    $("summary").textContent = `${data.results.length}店舗（${counts}）`;
-    showResults(data.results);
+    showResults(data.results, { append: more });
+    $("summary").textContent = summaryText(data, lastResults.length);
+    $("more").hidden = !data.hasMore;
   } catch (e) {
     $("summary").textContent = e.message;
+    if (more) currentPage -= 1;
   }
 }
+
+// ---- 条件の開閉（スマホでは検索後に畳む） ----
+function setOptionsOpen(open) {
+  $("options").hidden = !open;
+  $("toggle-options").setAttribute("aria-expanded", String(open));
+}
+function updateOptionsCount() {
+  const n = activeFilters.size + ($("budget").value ? 1 : 0);
+  $("options-count").textContent = n ? `（${n}）` : "";
+}
+
+// ---- 最初の画面：近くを探す・最近の検索 ----
+const RECENT_KEY = "tabekurabe.recent";
+function rememberSearch(keyword) {
+  if (!keyword) return;
+  const list = [keyword, ...readJson(RECENT_KEY, []).filter((k) => k !== keyword)].slice(0, 5);
+  storage.set(RECENT_KEY, JSON.stringify(list));
+}
+function renderStart() {
+  const recent = readJson(RECENT_KEY, []).filter((k) => typeof k === "string").slice(0, 5);
+  $("recent-wrap").hidden = !recent.length;
+  $("recent").replaceChildren(...recent.map((k) => el("button", { type: "button", className: "chip", textContent: k, onclick: () => { $("keyword").value = k; search({ collapse: true }); } })));
+}
+function hideStart() { $("start").hidden = true; }
 
 // サーバーで使えるソースに合わせて並び順の選択肢を出し分ける
 let enabled = new Set(["hotpepper", "google"]);
@@ -362,36 +466,29 @@ function refreshSortOptions() {
   if ($("sort").selectedOptions[0]?.disabled) $("sort").value = "recommend";
 }
 
-const ready = fetch("/api/health").then((r) => r.json()).then((h) => {
+const hasQuery = () => $("results").childElementCount || $("keyword").value.trim() || position;
+
+const ready = api("/api/health").then((h) => {
   enabled = new Set(h.sources);
   filterLabels = h.filters ?? {};
   if (enabled.has("google")) $("credit").append(" / Google");
   refreshSortOptions();
-  $("filters").replaceChildren(...Object.entries(filterLabels).map(([key, label]) => {
+  const chips = { [OPEN_NOW]: "営業中", ...filterLabels };
+  $("filters").replaceChildren(...Object.entries(chips).map(([key, label]) => {
     const chip = el("button", { type: "button", className: "chip", textContent: label });
     chip.setAttribute("aria-pressed", "false");
     chip.addEventListener("click", () => {
       const on = !activeFilters.has(key);
       on ? activeFilters.add(key) : activeFilters.delete(key);
       chip.setAttribute("aria-pressed", String(on));
-      if ($("results").childElementCount || $("keyword").value.trim() || position) search();
+      updateOptionsCount();
+      if (hasQuery()) search();
     });
     return chip;
   }));
 }).catch(() => {});
 
-form.addEventListener("submit", (e) => { e.preventDefault(); search(); });
-$("sort").addEventListener("change", () => $("results").childElementCount && search());
-$("budget").addEventListener("change", () => ($("results").childElementCount || $("keyword").value.trim() || position) && search());
-for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => setView(b.dataset.view));
-$("tray-compare").addEventListener("click", () => openCompare([...shortlist.values()]));
-$("tray-share").addEventListener("click", shareShortlist);
-$("compare-share").addEventListener("click", shareShortlist);
-$("tray-clear").addEventListener("click", () => { shortlist.clear(); saveShortlist(); });
-$("compare-close").addEventListener("click", () => $("compare").close());
-$("compare").addEventListener("click", (e) => { if (e.target === $("compare")) $("compare").close(); });
-
-locateBtn.addEventListener("click", () => {
+function locate() {
   if (position) { position = null; locateBtn.setAttribute("aria-pressed", "false"); refreshSortOptions(); return; }
   if (!navigator.geolocation) { $("summary").textContent = "このブラウザは位置情報に対応していません"; return; }
   $("summary").textContent = "現在地を取得中…";
@@ -400,17 +497,34 @@ locateBtn.addEventListener("click", () => {
       position = { lat: p.coords.latitude.toFixed(5), lng: p.coords.longitude.toFixed(5) };
       locateBtn.setAttribute("aria-pressed", "true");
       refreshSortOptions();
-      search();
+      search({ collapse: true });
     },
     () => { $("summary").textContent = "現在地を取得できませんでした（位置情報の許可を確認してください）"; },
     { timeout: 10000, maximumAge: 60000 },
   );
-});
+}
 
+form.addEventListener("submit", (e) => { e.preventDefault(); search({ collapse: true }); });
+$("sort").addEventListener("change", () => $("results").childElementCount && search());
+$("budget").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
+$("toggle-options").addEventListener("click", () => setOptionsOpen($("options").hidden));
+$("more").addEventListener("click", () => search({ more: true }));
+locateBtn.addEventListener("click", locate);
+$("start-locate").addEventListener("click", locate);
+for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => setView(b.dataset.view));
+$("tray-compare").addEventListener("click", compareShortlist);
+$("tray-share").addEventListener("click", openShareDialog);
+$("compare-share").addEventListener("click", () => (compareKind === "poll" ? shareCurrentPage() : openShareDialog()));
+$("tray-clear").addEventListener("click", () => { shortlist.clear(); saveShortlist(); });
+$("compare-close").addEventListener("click", () => $("compare").close());
+$("compare").addEventListener("click", (e) => { if (e.target === $("compare")) $("compare").close(); });
+$("share-form").addEventListener("submit", createPoll);
+$("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
-$("compare").addEventListener("close", () => { currentPoll = null; });
 
 renderTray();
+renderStart();
+updateOptionsCount();
 const qs = new URLSearchParams(location.search);
 if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
 else if (qs.get("ids")) ready.then(() => loadShared(qs.get("ids")));

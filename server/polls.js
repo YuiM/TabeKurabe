@@ -31,6 +31,9 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     purge: db.prepare("DELETE FROM polls WHERE created_at < ?"),
   };
   const cutoff = () => clock() - POLL_TTL_DAYS * DAY;
+  // 投票の順番（updated_at）が同じミリ秒で並ばないよう、前回より必ず大きい値にする
+  let lastStamp = 0;
+  const stamp = () => (lastStamp = Math.max(clock(), lastStamp + 1));
 
   function find(id) {
     if (typeof id !== "string" || !POLL_ID.test(id)) return null;
@@ -82,7 +85,7 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       if (!JSON.parse(row.shop_ids).includes(input?.shopId)) throw new HttpError(400, "この投票にない店です");
       const isNew = !stmt.hasVoter.get(row.id, voter);
       if (isNew && stmt.countVoters.get(row.id).n >= MAX_VOTERS) throw new HttpError(409, `投票できるのは${MAX_VOTERS}人までです`);
-      stmt.upsert.run(row.id, voter, name, input.shopId, clock());
+      stmt.upsert.run(row.id, voter, name, input.shopId, stamp());
     },
 
     unvote(id, input) {

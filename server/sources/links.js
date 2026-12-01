@@ -18,6 +18,8 @@ const GENERIC = /^(個室|完全個室|全席個室)?(居酒屋|大衆居酒屋|
 const PROMO = /(飲み放題|食べ放題|無制限|個室|宴会|喫煙|禁煙|貸切|専門店|料理店|居酒屋|名物|自慢|×|[!！♪★☆])/;
 // 支店名（「渋谷店」「本店」「駅前店」など）。「商店」「飯店」「酒店」は店名の一部なので除く
 const BRANCH = /^(?!.*(商店|飯店|酒店|専門店|料理店|名店)$).+店$/;
+// 場所を表す語（「キャナルシティ博多前」「博多駅筑紫口」など）も支店名と同じに扱う
+const PLACE = /^.{2,}(前|駅|口|通り|周辺|近く)$/;
 const ASCII = /^[\x20-\x7e]+$/;
 
 // 食べログの検索は「店名にその文字列を含む」で絞り込むため、店名の核になる語だけを使う
@@ -28,9 +30,10 @@ export function coreName(name = "") {
     .split(/\s+/).filter(Boolean);
   if (!tokens.length) return name;
   if (tokens.every((t) => ASCII.test(t))) return tokens.join(" "); // 「LE BISTRO AKi」のような英字の店名はそのまま
-  const isName = (t) => !GENERIC.test(t) && !PROMO.test(t) && !BRANCH.test(t);
+  const isBranch = (t) => BRANCH.test(t) || PLACE.test(t);
+  const isName = (t) => !GENERIC.test(t) && !PROMO.test(t) && !isBranch(t);
   // 1. 支店名の直前の語（「はかた商店 志木店」→「はかた商店」）
-  const branchAt = tokens.findLastIndex((t, i) => i > 0 && BRANCH.test(t));
+  const branchAt = tokens.findLastIndex((t, i) => i > 0 && isBranch(t));
   if (branchAt > 0) {
     for (let i = branchAt - 1; i >= 0; i--) if (isName(tokens[i])) return tokens[i];
   }

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 食べくらべ API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     グルメ検索と、共有した候補への投票の API。
     書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
@@ -15,7 +15,7 @@ paths:
         "200": { description: OK }
   /api/search:
     get:
-      summary: 店舗検索（ホットペッパー／Google を統合）
+      summary: 店舗検索（ホットペッパー／Google を統合）。キーワードの地名はエリアの条件に置き換える
       parameters:
         - { name: keyword, in: query, schema: { type: string, maxLength: 100 }, example: 渋谷 }
         - { name: lat, in: query, schema: { type: number }, example: 35.6595 }
@@ -25,6 +25,8 @@ paths:
         - { name: filters, in: query, description: カンマ区切り, schema: { type: string }, example: private_room }
         - { name: budget_max, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 4000 }
         - { name: ids, in: query, description: カンマ区切りの店舗ID（20件まで）, schema: { type: string }, example: demo-hp-0 }
+        - { name: open_now, in: query, description: 1 なら営業中の店だけ, schema: { type: string, enum: ["1"] }, example: "1" }
+        - { name: page, in: query, description: 2以降で続きを取得（100件ずつ、10ページまで）, schema: { type: integer, minimum: 1, maximum: 10 }, example: 1 }
       responses:
         "200": { description: 検索結果 }
         "400": { description: 入力エラー }
