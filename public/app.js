@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
 let position = null;
+let filterLabels = {};
+const activeFilters = new Set();
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -28,6 +30,8 @@ function card(shop) {
     shop.photo && el("img", { src: shop.photo, alt: "", loading: "lazy" }),
     el("p", { className: "meta", textContent: [shop.genre, shop.address].filter(Boolean).join("・") }),
     el("p", { className: "facts" }, facts),
+    hp?.features && el("ul", { className: "tags", ariaLabel: "特徴" },
+      Object.entries(hp.features).filter(([, v]) => v).map(([k]) => el("li", { textContent: filterLabels[k] ?? k }))),
     hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
     el("div", { className: "links" },
       link("hotpepper", "ホットペッパー", hp?.url, true),
@@ -41,6 +45,7 @@ function card(shop) {
 async function search() {
   const params = new URLSearchParams({ keyword: $("keyword").value.trim(), radius: $("radius").value, sort: $("sort").value });
   if (position) { params.set("lat", position.lat); params.set("lng", position.lng); }
+  if (activeFilters.size) params.set("filters", [...activeFilters].join(","));
   if (!params.get("keyword") && !position) { $("summary").textContent = "キーワードを入れるか「現在地の周辺」を選んでください"; return; }
   $("summary").textContent = "検索中…";
   $("results").replaceChildren();
@@ -73,6 +78,18 @@ function refreshSortOptions() {
 }
 fetch("/api/health").then((r) => r.json()).then((h) => {
   enabled = new Set(h.sources);
+  filterLabels = h.filters ?? {};
+  $("filters").replaceChildren(...Object.entries(filterLabels).map(([key, label]) => {
+    const chip = el("button", { type: "button", className: "chip", textContent: label });
+    chip.setAttribute("aria-pressed", "false");
+    chip.addEventListener("click", () => {
+      const on = !activeFilters.has(key);
+      on ? activeFilters.add(key) : activeFilters.delete(key);
+      chip.setAttribute("aria-pressed", String(on));
+      if ($("results").childElementCount || $("keyword").value.trim() || position) search();
+    });
+    return chip;
+  }));
   if (enabled.has("google")) $("credit").append(" / Google");
   refreshSortOptions();
 }).catch(() => {});

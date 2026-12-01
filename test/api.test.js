@@ -57,3 +57,33 @@ test("静的ファイル配信とパストラバーサル防止", async (t) => {
   assert.match(await html.text(), /食べくらべ/);
   assert.equal((await fetch(`${app.base}/..%2Fpackage.json`)).status, 404);
 });
+
+test("条件で絞り込むとホットペッパーに条件が渡り、条件を確かめられない店は外れる", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("渋谷")}&filters=private_room,free_drink`)).json();
+  assert.deepEqual(body.results.map((r) => r.name).sort(), ["居酒屋 ためし", "炭火焼鳥 とりくら"]);
+  assert.ok(body.results.every((r) => r.hotpepper.features.private_room));
+  assert.equal((await fetch(`${app.base}/api/search?keyword=a&filters=evil`)).status, 400);
+});
+
+test("共有リンク：ids 指定で、その店だけを指定順に返す", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?ids=demo-hp-3,demo-hp-0`)).json();
+  assert.deepEqual(body.results.map((r) => r.id), ["demo-hp-3", "demo-hp-0"]);
+  assert.equal((await fetch(`${app.base}/api/search?ids=${"x,".repeat(21)}x`)).status, 400);
+});
+
+test("実 API：条件と ids がホットペッパーのパラメータになる", async (t) => {
+  const urls = [];
+  const fakeFetch = async (url) => { urls.push(new URL(url)); return Response.json({ results: { shop: [] } }); };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  await fetch(`${app.base}/api/search?keyword=ramen&filters=lunch,card`);
+  await fetch(`${app.base}/api/search?ids=J001,J002`);
+  assert.equal(urls[0].searchParams.get("lunch"), "1");
+  assert.equal(urls[0].searchParams.get("card"), "1");
+  assert.equal(urls[1].searchParams.get("id"), "J001,J002");
+  assert.equal(urls[1].searchParams.get("keyword"), null);
+});

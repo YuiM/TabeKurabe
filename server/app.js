@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { searchHotpepper } from "./sources/hotpepper.js";
+import { searchHotpepper, FILTERS } from "./sources/hotpepper.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
 import { mergeResults, sortResults } from "./merge.js";
@@ -22,7 +22,12 @@ export function parseQuery(searchParams) {
     lat: num("lat"), lng: num("lng"),
     radius: num("radius") ?? 1000,
     sort: searchParams.get("sort") ?? "recommend",
+    filters: (searchParams.get("filters") ?? "").split(",").filter(Boolean),
+    ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
   };
+  if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
+  if (q.ids.length > 20 || q.ids.some((id) => !/^[A-Za-z0-9_-]{1,32}$/.test(id))) return { error: "ids が不正です" };
+  if (q.ids.length) return { query: q };
   if (q.lat !== null && !(Math.abs(q.lat) <= 90)) return { error: "lat が不正です" };
   if (q.lng !== null && !(Math.abs(q.lng) <= 180)) return { error: "lng が不正です" };
   if ((q.lat === null) !== (q.lng === null)) return { error: "lat と lng は両方指定してください" };
@@ -37,7 +42,7 @@ export function createApp({ hotpepperKey, googleKey, fetch = globalThis.fetch, l
     ? [{ name: "hotpepper", run: async (q) => demoHotpepper(q) }, { name: "google", run: async (q) => demoGoogle(q) }]
     : [
         hotpepperKey && { name: "hotpepper", run: (q) => searchHotpepper(q, { apiKey: hotpepperKey, fetch }) },
-        googleKey && { name: "google", run: (q) => searchGoogle(q, { apiKey: googleKey, fetch }) },
+        googleKey && { name: "google", run: (q) => (q.ids.length ? [] : searchGoogle(q, { apiKey: googleKey, fetch })) },
       ].filter(Boolean);
 
   async function search(q) {
@@ -48,7 +53,14 @@ export function createApp({ hotpepperKey, googleKey, fetch = globalThis.fetch, l
     for (const s of status) if (!s.ok) logger.error?.(`[${s.source}] ${s.error}`);
     const lists = settled.filter((s) => s.status === "fulfilled").map((s) => s.value);
     const origin = q.lat !== null ? { lat: q.lat, lng: q.lng } : null;
-    return { demo, status, results: sortResults(mergeResults(lists, origin), q.sort) };
+    let results = mergeResults(lists, origin);
+    // 条件で絞り込んだときは、条件を確かめられないホットペッパー以外だけの店を外す
+    if (q.filters.length) results = results.filter((r) => r.hotpepper);
+    // 共有リンク（ids 指定）のときは、指定された順に並べる
+    results = q.ids.length
+      ? q.ids.map((id) => results.find((r) => r.id === id)).filter(Boolean)
+      : sortResults(results, q.sort);
+    return { demo, status, results };
   }
 
   return http.createServer(async (req, res) => {
@@ -60,7 +72,7 @@ export function createApp({ hotpepperKey, googleKey, fetch = globalThis.fetch, l
     try {
       if (req.method !== "GET") return send(405, { error: "Method Not Allowed" });
       if (url.pathname === "/api/health") {
-        return send(200, { ok: true, demo, sources: providers.map((p) => p.name) });
+        return send(200, { ok: true, demo, sources: providers.map((p) => p.name), filters: FILTERS });
       }
       if (url.pathname === "/api/search") {
         const { query, error } = parseQuery(url.searchParams);

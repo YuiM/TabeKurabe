@@ -28,6 +28,10 @@ button { font: inherit; cursor: pointer; }
 .chip { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 4px 12px; }
 .chip[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 
+.filters { margin-top: 8px; }
+.filters:empty { display: none; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.tags li { font-size: .75rem; padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
 .notice { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--star) 15%, transparent); font-size: .9rem; }
 .summary { color: var(--muted); font-size: .9rem; margin: 12px 0 6px; }
 .results { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 12px; }

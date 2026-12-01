@@ -57,3 +57,13 @@ test("おすすめ順は各サイトが返した順を保つ", () => {
   const items = [{ id: "a", sources: ["hotpepper"] }, { id: "b", sources: ["hotpepper"], google: { rating: 5 } }];
   assert.deepEqual(sortResults(items, "recommend").map((i) => i.id), ["a", "b"]);
 });
+
+test("ホットペッパーの「あり/なし」表記を true/false に", async () => {
+  const { yesNo } = await import("../server/sources/hotpepper.js");
+  assert.equal(yesNo("あり ：個室あり（2〜4名）"), true);
+  assert.equal(yesNo("なし"), false);
+  assert.equal(yesNo("利用不可"), false);
+  assert.equal(yesNo("営業していない"), false);
+  assert.equal(yesNo("未確認"), null);
+  assert.equal(yesNo(""), null);
+});
