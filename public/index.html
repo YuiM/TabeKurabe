@@ -47,6 +47,23 @@
     <ul id="results" class="results"></ul>
   </main>
 
+  <div id="tray" class="tray" hidden>
+    <span id="tray-count"></span>
+    <button type="button" id="tray-compare" class="primary">くらべる</button>
+    <button type="button" id="tray-share" class="chip">共有</button>
+    <button type="button" id="tray-clear" class="chip">クリア</button>
+  </div>
+  <p id="toast" class="toast" role="status" hidden></p>
+
+  <dialog id="compare" class="compare" aria-labelledby="compare-title">
+    <div class="compare-head">
+      <h2 id="compare-title">候補をくらべる</h2>
+      <button type="button" id="compare-share" class="chip">共有</button>
+      <button type="button" id="compare-close" class="chip" aria-label="閉じる">✕</button>
+    </div>
+    <div class="compare-scroll"><table id="compare-table"></table></div>
+  </dialog>
+
   <footer>
     <span id="credit">Powered by <a href="http://webservice.recruit.co.jp/" target="_blank" rel="noopener noreferrer">ホットペッパーグルメ Webサービス</a></span>。食べログ・一休へのボタンは各サイトの検索結果を開きます。
   </footer>

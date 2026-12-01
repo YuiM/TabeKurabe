@@ -51,5 +51,30 @@ button { font: inherit; cursor: pointer; }
 .links a.data::before { content: "● "; }
 .links a:not(.data) { border-style: dashed; }
 
-footer { color: var(--muted); font-size: .75rem; padding-bottom: 24px; }
+footer { color: var(--muted); font-size: .75rem; padding-bottom: 88px; }
+footer a { color: inherit; }
+
+.pick { font-size: .8rem; padding: 5px 10px; border-radius: 999px; border: 1.5px solid var(--accent); background: transparent; color: var(--accent); font-weight: 700; }
+.pick[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+
+.tray { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(728px, calc(100% - 32px)); display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 24px rgb(0 0 0 / .15); z-index: 2; }
+.tray[hidden] { display: none; }
+#tray-count { font-weight: 700; margin-right: auto; }
+.toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); margin: 0; padding: 8px 14px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: .85rem; z-index: 3; max-width: calc(100% - 32px); }
+.toast[hidden] { display: none; }
+
+.compare { width: min(960px, calc(100% - 16px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); }
+.compare::backdrop { background: rgb(0 0 0 / .45); }
+.compare-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
+.compare-head h2 { margin: 0 auto 0 0; font-size: 1.05rem; }
+.compare-scroll { overflow-x: auto; }
+.compare table { border-collapse: collapse; font-size: .85rem; min-width: 100%; }
+.compare th, .compare td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; min-width: 150px; max-width: 220px; }
+.compare tbody th, .compare .corner { position: sticky; left: 0; background: var(--card); min-width: 76px; width: 76px; color: var(--muted); font-weight: 600; z-index: 1; }
+.compare thead th img { display: block; width: 100%; height: 90px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
+.compare .shop-name { display: block; font-size: .95rem; }
+.compare .remove { margin-top: 4px; font-size: .75rem; border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 0; }
+.compare td.yes { color: var(--accent); font-weight: 700; }
+.compare td.no { color: var(--muted); }
+.compare td .links { margin: 0; flex-direction: column; align-items: flex-start; }
 @media (max-width: 480px) { .card img { width: 64px; height: 64px; } }
