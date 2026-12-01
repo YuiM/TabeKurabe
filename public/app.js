@@ -414,3 +414,8 @@ renderTray();
 const qs = new URLSearchParams(location.search);
 if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
 else if (qs.get("ids")) ready.then(() => loadShared(qs.get("ids")));
+
+// ホーム画面に追加して使えるように（PWA）。電波が弱いときも画面を開ける
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => { /* 使えない環境では何もしない */ });
+}

@@ -188,7 +188,8 @@ export function createApp({
         return send(code, JSON.stringify(body), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
       }
       const { data, type } = await serveStatic(req, url);
-      return send(200, data, type, { "Cache-Control": "no-cache" });
+      // Service Worker は更新をすぐ反映させるため、毎回確認させる
+      return send(200, data, type, { "Cache-Control": "no-cache", ...(url.pathname === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}) });
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) logger.error?.(e);
