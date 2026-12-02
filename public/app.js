@@ -247,11 +247,13 @@ function showSkeleton() {
 // 0件のとき：次にできることを出す
 function emptyState() {
   const actions = [];
-  if (activeFilters.size || $("budget").value || $("party").value) {
+  if (activeFilters.size || $("budget").value || $("party").value || $("when").value) {
     actions.push(el("button", { type: "button", className: "chip", textContent: "条件をすべて外す", onclick: () => {
       activeFilters.clear();
       $("budget").value = "";
       $("party").value = "";
+      $("when").value = "";
+      $("when-custom").hidden = true;
       for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", "false");
       updateOptionsCount();
       search();
@@ -269,7 +271,7 @@ function emptyState() {
 // ---- 比較表 ----
 const yn = (v) => (v === true ? "○" : v === false ? "×" : "—");
 const ROWS = [
-  ["今日の営業", (s) => s.hours?.label ? `${s.hours.label}${s.hours.today && s.hours.today !== "休み" ? `（${s.hours.today}）` : ""}` : null],
+  [() => (compareAt ? `${fmtDate(compareAt)}の営業` : "今日の営業"), (s) => s.hours?.label ? `${s.hours.label}${s.hours.today && s.hours.today !== "休み" ? `（${s.hours.today}）` : ""}` : null],
   ["距離", (s) => distanceText(s.distance)],
   ["アクセス", (s) => s.hotpepper?.access],
   ["予算", (s) => s.hotpepper?.budget ?? s.google?.price],
@@ -312,8 +314,16 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
     )));
   const body = ROWS
     .filter(([, get]) => shops.some((s) => { const v = get(s); return v && v !== "—"; }))
-    .map(([label, get]) => el("tr", {}, el("th", { scope: "row", textContent: label }),
-      shops.map((s) => { const v = get(s) || "—"; return el("td", { textContent: v, className: v === "○" ? "yes" : v === "×" ? "no" : "" }); })));
+    .map(([label, get]) => {
+      const name = typeof label === "function" ? label() : label;
+      const best = bestKeys(name, shops);
+      return el("tr", {}, el("th", { scope: "row", textContent: name }),
+        shops.map((s) => {
+          const v = get(s) || "—";
+          const cls = [v === "○" ? "yes" : v === "×" ? "no" : "", best.has(s.key) ? "best" : ""].filter(Boolean).join(" ");
+          return el("td", { textContent: v, className: cls, title: best.has(s.key) ? "候補の中でいちばん" : "" });
+        }));
+    });
   const links = el("tr", {}, el("th", { scope: "row", textContent: "詳しく見る" }),
     shops.map((s) => el("td", {}, el("div", { className: "links" }, siteLinks(s),
       // クーポンの有無は API から分からないため「確認」とする
@@ -347,16 +357,38 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
 }
 
 // 候補は保存した時点の情報なので、開くたびに最新の営業状態などを取り直す
+// 比較表で「いちばん」の店（安い・近い・広い・評価が高い）。全店が同じ値なら印を付けない
+let compareAt = null; // 比較表の営業状態をこの日時（日本時間）で見る
+const BEST = {
+  "予算": { pick: Math.min, get: (s) => s.hotpepper?.budgetMax },
+  "距離": { pick: Math.min, get: (s) => s.distance },
+  "席数": { pick: Math.max, get: (s) => s.hotpepper?.capacity },
+  "宴会": { pick: Math.max, get: (s) => s.hotpepper?.partyCapacity },
+  "Google評価": { pick: Math.max, get: (s) => s.google?.rating },
+};
+function bestKeys(row, shops) {
+  const rule = BEST[row];
+  if (!rule || shops.length < 2) return new Set();
+  const values = shops.map((s) => [s.key, rule.get(s)]).filter(([, v]) => typeof v === "number" && Number.isFinite(v));
+  if (values.length < 2) return new Set();
+  const best = rule.pick(...values.map(([, v]) => v));
+  const keys = values.filter(([, v]) => v === best).map(([k]) => k);
+  return keys.length === values.length ? new Set() : new Set(keys);
+}
+
 async function compareShortlist() {
+  // まず保存した情報（今の営業状態）で開き、取り直せたら指定した日時の営業状態にする
+  compareAt = null;
+  const at = currentAt();
   const shops = [...shortlist.values()];
   openCompare(shops);
   const ids = shops.filter((s) => s.hotpepper).map((s) => s.id);
   if (!ids.length) return;
   try {
-    const data = await api(`/api/search?ids=${encodeURIComponent(ids.join(","))}`);
+    const data = await api(`/api/search?ids=${encodeURIComponent(ids.join(","))}${at ? `&at=${encodeURIComponent(at)}` : ""}`);
     const fresh = new Map(data.results.map((r) => [r.id, r]));
     const updated = shops.map((s) => (fresh.has(s.id) ? { ...fresh.get(s.id), key: s.key, distance: s.distance } : s));
-    if ($("compare").open && compareKind === "shortlist") openCompare(updated);
+    if ($("compare").open && compareKind === "shortlist") { compareAt = at; openCompare(updated); }
   } catch { /* 取り直せなくても保存した情報で比べられる */ }
 }
 
@@ -499,6 +531,7 @@ async function decideDate(poll, date) {
   if (date && !window.confirm(`${fmtDate(date)} に決定しますか？（決定すると日程の回答は締め切られます）`)) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, date } });
+    await fetchPollShops(); // 決めた日の営業状態に切り替える
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
     showPollNotice();
     toast(date ? "日程を決定しました" : "日程の決定を取り消しました");
@@ -541,10 +574,9 @@ async function loadPoll(id, { justCreated = false } = {}) {
   $("summary").textContent = "投票を読み込み中…";
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(id)}`);
-    const data = await api(`/api/search?ids=${encodeURIComponent(currentPoll.ids.join(","))}`);
+    const data = await fetchPollShops();
     $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
     showResults(data.results);
-    pollShops = data.results;
     openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
     // 比較表を閉じても投票に戻れるように
     showPollNotice();
@@ -554,10 +586,20 @@ async function loadPoll(id, { justCreated = false } = {}) {
   }
 }
 
+// 投票の店を取り直す。日程があれば、決定した日（なければいちばん都合がよい日）の営業状態で見る
+async function fetchPollShops() {
+  const day = currentPoll.decidedDate ?? currentPoll.schedule?.find((d) => d.best)?.date ?? currentPoll.dates?.[0] ?? null;
+  compareAt = day;
+  const data = await api(`/api/search?ids=${encodeURIComponent(currentPoll.ids.join(","))}${day ? `&at=${encodeURIComponent(day)}` : ""}`);
+  pollShops = data.results;
+  return data;
+}
+
 async function refreshPoll() {
   if (!currentPoll) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(currentPoll.id)}`);
+    await fetchPollShops();
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
   } catch (e) { toast(e.message); }
 }
@@ -627,6 +669,7 @@ async function shareCurrentPage() {
 }
 
 async function loadShared(ids) {
+  compareAt = null;
   hideStart();
   $("summary").textContent = "共有された候補を読み込み中…";
   try {
@@ -760,6 +803,8 @@ function buildParams() {
   const filters = [...activeFilters].filter((f) => f !== OPEN_NOW);
   if (filters.length) params.set("filters", filters.join(","));
   if (activeFilters.has(OPEN_NOW)) params.set("open_now", "1");
+  const at = currentAt();
+  if (at) params.set("at", at);
   if ($("budget").value) params.set("budget_max", $("budget").value);
   if ($("party").value) params.set("party", $("party").value);
   return params;
@@ -769,7 +814,17 @@ function summaryText(data, count) {
   const where = data.area ? `${data.area.pref && data.area.pref !== data.area.name ? `${data.area.pref}・` : ""}${data.area.name}で ` : position ? "現在地の周辺で " : "";
   const sources = data.status.filter((s) => s.ok).map((s) => s.source);
   const via = sources.length > 1 ? `（${sources.map((s) => SOURCE_LABEL[s]).join("・")}）` : "";
-  return `${where}${count}店${via}`;
+  const when = data.at ? `・${fmtDate(data.at)}の営業状態` : "";
+  return `${where}${count}店${via}${when}`;
+}
+
+// 「いつ行く？」の選択 → 日本時間の「2026-12-05T19:00」。今なら null
+function currentAt() {
+  const v = $("when").value;
+  if (!v) return null;
+  if (v === "custom") return $("when-custom").value || null;
+  const d = new Date(Date.now() + 9 * 3600000 + (v === "tomorrow" ? 86400000 : 0));
+  return `${d.toISOString().slice(0, 10)}T19:00`;
 }
 
 async function search({ more = false, collapse = false } = {}) {
@@ -828,7 +883,10 @@ function setOptionsOpen(open) {
   $("toggle-options").setAttribute("aria-expanded", String(open));
 }
 function updateOptionsCount() {
-  const n = activeFilters.size + ($("budget").value ? 1 : 0) + ($("party").value ? 1 : 0);
+  const n = activeFilters.size + ($("budget").value ? 1 : 0) + ($("party").value ? 1 : 0) + ($("when").value ? 1 : 0);
+  // 日時を指定したら「営業中」チップは「その時間に営業」
+  const chip = [...$("filters").children].find((c) => c.dataset.key === OPEN_NOW);
+  if (chip) chip.textContent = $("when").value ? "その時間に営業" : "営業中";
   $("options-count").textContent = n ? `（${n}）` : "";
 }
 
@@ -867,6 +925,7 @@ const ready = api("/api/health").then((h) => {
   const chips = { [OPEN_NOW]: "営業中", ...filterLabels };
   $("filters").replaceChildren(...Object.entries(chips).map(([key, label]) => {
     const chip = el("button", { type: "button", className: "chip", textContent: label });
+    chip.dataset.key = key;
     chip.setAttribute("aria-pressed", "false");
     chip.addEventListener("click", () => {
       const on = !activeFilters.has(key);
@@ -917,6 +976,16 @@ $("keyword").addEventListener("compositionend", () => $("keyword").dispatchEvent
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
 $("budget").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("party").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
+$("when").addEventListener("change", () => {
+  const custom = $("when").value === "custom";
+  $("when-custom").hidden = !custom;
+  if (custom && !$("when-custom").value) {
+    $("when-custom").value = `${new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)}T19:00`;
+  }
+  updateOptionsCount();
+  if (hasQuery()) search();
+});
+$("when-custom").addEventListener("change", () => { if (hasQuery()) search(); });
 $("toggle-options").addEventListener("click", () => setOptionsOpen($("options").hidden));
 $("more").addEventListener("click", () => search({ more: true }));
 locateBtn.addEventListener("click", locate);

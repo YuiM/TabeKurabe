@@ -55,6 +55,15 @@
               <option value="10000">〜10,000円</option>
             </select>
           </label>
+          <label>いつ
+            <select id="when">
+              <option value="">今</option>
+              <option value="today">今日 19:00</option>
+              <option value="tomorrow">明日 19:00</option>
+              <option value="custom">日時を指定…</option>
+            </select>
+          </label>
+          <input type="datetime-local" id="when-custom" step="900" aria-label="行く日時" hidden>
           <label>人数
             <select id="party">
               <option value="">指定なし</option>

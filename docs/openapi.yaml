@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 食べくらべ API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     グルメ検索と、共有した候補への投票の API。
     書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
@@ -27,6 +27,7 @@ paths:
         - { name: ids, in: query, description: カンマ区切りの店舗ID（20件まで）, schema: { type: string }, example: demo-hp-0 }
         - { name: open_now, in: query, description: 1 なら営業中の店だけ, schema: { type: string, enum: ["1"] }, example: "1" }
         - { name: party, in: query, description: 宴会の収容人数がこの人数以上の店, schema: { type: integer, minimum: 2, maximum: 200 }, example: 10 }
+        - { name: at, in: query, description: この日時（日本時間）の営業状態で判定する。なければ今, schema: { type: string }, example: "DATE_1" }
         - { name: page, in: query, description: 2以降で続きを取得（100件ずつ、10ページまで）, schema: { type: integer, minimum: 1, maximum: 10 }, example: 1 }
       responses:
         "200": { description: 検索結果 }
