@@ -242,3 +242,20 @@ test("日程調整：不正な日程・日程のない投票", async (t) => {
   assert.deepEqual(poll.dates, []);
   assert.equal((await fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter: VOTER_A, name: "a", answers: {} }))).status, 400);
 });
+
+test("投票の名前に SQL の文に見える値を入れても、文字としてそのまま保存される（ZAP 40018 の確認）", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"] }))).json();
+  const payloads = ["ZAP AND 1=1", "ZAP AND 1=2", "' OR '1'='1", "x'); DROP TABLE votes;--", "1 UNION SELECT"];
+  for (const name of payloads) {
+    const r = await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_A, name, shopId: "demo-hp-0" }));
+    assert.equal(r.status, 200, name);
+    const poll = await r.json();
+    assert.deepEqual(poll.voters.map((v) => v.name), [name.slice(0, 20)], "名前は文字としてそのまま（20文字まで）");
+    assert.deepEqual(poll.tally, { "demo-hp-0": 1 }, "1人1票のまま（条件で件数が変わらない）");
+  }
+  // 表が消えていない
+  const after = await (await fetch(`${app.base}/api/polls/${id}`)).json();
+  assert.equal(after.voters.length, 1);
+});
