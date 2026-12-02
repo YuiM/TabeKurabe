@@ -79,3 +79,13 @@ test("ホットペッパーの「あり/なし」表記を true/false に", asyn
   assert.equal(yesNo("未確認"), null);
   assert.equal(yesNo(""), null);
 });
+
+test("予算が安い順：予算区分の上限で並べ、予算が分からない店は最後", () => {
+  const items = [
+    { id: "a", sources: ["hotpepper"], hotpepper: { budgetMax: 5000 } },
+    { id: "b", sources: ["hotpepper"], hotpepper: { budgetMax: null } },
+    { id: "c", sources: ["hotpepper"], hotpepper: { budgetMax: 1000 } },
+    { id: "d", sources: ["google"] },
+  ];
+  assert.deepEqual(sortResults(items, "budget").map((i) => i.id), ["c", "a", "b", "d"]);
+});

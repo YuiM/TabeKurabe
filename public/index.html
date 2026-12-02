@@ -7,20 +7,26 @@
   <meta name="description" content="ホットペッパー・Google の店舗情報をまとめて見比べ、食べログ・一休へもすぐ飛べるグルメ検索">
   <link rel="icon" href="icon.svg">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="食べくらべ">
   <meta name="theme-color" content="#c2410c">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="top">
-    <h1><img src="icon.svg" alt="" width="28" height="28"> 食べくらべ</h1>
+    <div class="brand-row">
+      <h1><img src="icon.svg" alt="" width="28" height="28"> 食べくらべ</h1>
+      <button type="button" id="open-mylist" class="chip">♡ マイリスト<span id="mylist-count"></span></button>
+    </div>
     <p class="tagline">グルメサイトの情報を、ひとつの画面で見比べる</p>
   </header>
 
   <main>
     <form id="search" class="search" role="search">
       <div class="row">
-        <input id="keyword" name="keyword" type="search" placeholder="例：博多 もつ鍋" aria-label="地名・料理・店名" autocomplete="off" maxlength="100">
+        <input id="keyword" name="keyword" type="search" placeholder="例：博多 もつ鍋" aria-label="地名・料理・店名" autocomplete="off" maxlength="100" list="area-suggest">
+        <datalist id="area-suggest"></datalist>
         <button type="submit" class="primary">検索</button>
       </div>
       <div class="row quick">
@@ -68,6 +74,7 @@
               <option value="rating" data-needs="google">Google評価が高い順</option>
               <option value="sources" data-needs="google">掲載サイトが多い順</option>
               <option value="distance" data-needs="location">近い順</option>
+              <option value="budget">予算が安い順</option>
             </select>
           </label>
         </div>
@@ -102,7 +109,7 @@
     <button type="button" id="tray-share" class="chip">投票で決める</button>
     <button type="button" id="tray-clear" class="chip" aria-label="候補をすべて外す">✕</button>
   </div>
-  <p id="toast" class="toast" role="status" hidden></p>
+  <p id="toast" class="toast" role="status" popover="manual" hidden></p>
 
   <dialog id="compare" class="compare" aria-labelledby="compare-title">
     <div class="compare-head">
@@ -120,8 +127,39 @@
     <div class="compare-scroll"><table id="compare-table"></table></div>
   </dialog>
 
+  <dialog id="mylist" class="compare" aria-labelledby="mylist-title">
+    <div class="compare-head">
+      <h2 id="mylist-title" tabindex="-1">マイリスト</h2>
+      <button type="button" id="mylist-close" class="chip" aria-label="閉じる">✕</button>
+    </div>
+    <div class="mylist-tabs view-toggle" role="group" aria-label="マイリストの切り替え">
+      <button type="button" class="chip" data-mytab="want" aria-pressed="true">行きたい</button>
+      <button type="button" class="chip" data-mytab="visited" aria-pressed="false">行った</button>
+    </div>
+    <ul id="mylist-items" class="mylist-items"></ul>
+    <p class="hint mylist-note">マイリストはこの端末のブラウザにだけ保存されます。</p>
+  </dialog>
+
+  <dialog id="save-dialog" class="sheet" aria-labelledby="save-title">
+    <form id="save-form" method="dialog">
+      <h2 id="save-title" tabindex="-1">マイリストに保存</h2>
+      <p id="save-shop" class="hint"></p>
+      <fieldset class="seg">
+        <legend class="visually-hidden">状態</legend>
+        <label><input type="radio" name="status" value="want" checked> ♡ 行きたい</label>
+        <label><input type="radio" name="status" value="visited"> ✓ 行った</label>
+      </fieldset>
+      <label>メモ <textarea id="save-memo" maxlength="200" rows="3" placeholder="例：レバーが絶品。次は個室で"></textarea></label>
+      <div class="row end">
+        <button type="button" id="save-delete" class="chip danger">削除</button>
+        <button type="button" id="save-cancel" class="chip">やめる</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="share-dialog" class="sheet" aria-labelledby="share-title">
-    <form id="share-form">
+    <form id="share-form" method="dialog">
       <h2 id="share-title">投票ページを作る</h2>
       <p class="hint">候補のお店をリンクで送り、みんなに「ここがいい」を投票してもらえます（30日間有効・登録不要）。</p>
       <label>タイトル <input id="share-name" maxlength="40" required placeholder="例：金曜の飲み会" autocomplete="off"></label>

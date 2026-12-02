@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { searchHotpepper, FILTERS, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
-import { createAreaResolver } from "./areas.js";
+import { createAreaResolver, createAreaSuggester } from "./areas.js";
 import { openStatus } from "./hours.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
@@ -86,6 +86,8 @@ export function createApp({
       ].filter(Boolean);
   const polls = createPollStore(db, { clock });
   const resolveArea = hotpepperKey ? createAreaResolver({ apiKey: hotpepperKey, fetch, clock }) : null;
+  const suggestArea = hotpepperKey ? createAreaSuggester({ apiKey: hotpepperKey, fetch, clock }) : null;
+  const DEMO_AREAS = [{ name: "渋谷", pref: "東京" }, { name: "渋谷センター街", pref: "東京" }, { name: "天神", pref: "福岡" }, { name: "博多", pref: "福岡" }];
   const cache = createTtlCache({ ttlMs: 5 * 60_000, clock });
   const limits = {
     search: createRateLimiter({ limit: 30 * limitScale, windowMs: 60_000, clock }),
@@ -163,6 +165,16 @@ export function createApp({
       if (error) throw new HttpError(400, error);
       limit(limits.search, req);
       return search(query);
+    }
+    if (p === "/api/areas") {
+      allow("GET", "HEAD");
+      const q = (url.searchParams.get("q") ?? "").trim();
+      if (!q) throw new HttpError(400, "q を指定してください");
+      // 地名より長い入力は候補なし（入力途中の候補なので、エラーにはしない）
+      if (q.length > 20) return { areas: [] };
+      limit(limits.search, req);
+      const list = suggestArea ? await suggestArea(q) : DEMO_AREAS.filter((a) => a.name.includes(q));
+      return { areas: list };
     }
     if (p === "/api/polls") {
       allow("POST");

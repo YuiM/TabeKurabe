@@ -190,3 +190,33 @@ test("人数で絞る：宴会の収容人数をホットペッパーに渡す",
   assert.equal(body.results[0].hotpepper.partyCapacity, 40);
   for (const bad of ["1", "201", "2.5", "abc"]) assert.equal((await fetch(`${app.base}/api/search?keyword=x&party=${bad}`)).status, 400, bad);
 });
+
+test("地名の入力候補：中・小エリアから語で始まる名前を先に、重複なく返す", async (t) => {
+  let calls = 0;
+  const fakeFetch = async (url) => {
+    const u = new URL(url);
+    calls++;
+    if (u.pathname.includes("middle_area")) return Response.json({ results: { middle_area: [{ code: "Y706", name: "天神・西中洲・春吉", large_area: { name: "福岡" } }] } });
+    if (u.pathname.includes("small_area")) return Response.json({ results: { small_area: [
+      { code: "X310", name: "お初天神", large_area: { name: "大阪" } },
+      { code: "X702", name: "天神", large_area: { name: "福岡" } },
+      { code: "X330", name: "天神橋筋六丁目", large_area: { name: "大阪" } },
+    ] } });
+    return Response.json({ results: {} });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/areas?q=${encodeURIComponent("天")}`)).json();
+  assert.deepEqual(body.areas, [
+    { name: "天神", pref: "福岡" },
+    { name: "天神橋筋六丁目", pref: "大阪" },
+    { name: "お初天神", pref: "大阪" },
+  ]);
+  await fetch(`${app.base}/api/areas?q=${encodeURIComponent("天")}`);
+  assert.equal(calls, 2, "2回目はキャッシュ");
+  assert.equal((await fetch(`${app.base}/api/areas?q=`)).status, 400);
+  const long = await fetch(`${app.base}/api/areas?q=${encodeURIComponent("あ".repeat(21))}`);
+  assert.equal(long.status, 200);
+  assert.deepEqual((await long.json()).areas, [], "地名より長い入力は候補なし（API を呼ばない）");
+  assert.equal(calls, 2);
+});

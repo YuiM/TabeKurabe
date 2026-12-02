@@ -1,9 +1,9 @@
 // 食べくらべ Service Worker
 // 画面（HTML・CSS・JS・アイコン）を保存し、電波が弱くても開けるようにする。
 // API（検索・投票）は常に最新が必要なので保存しない。
-const VERSION = "tabekurabe-v4";
+const VERSION = "tabekurabe-v5";
 const SHELL = [
-  "/", "/index.html", "/styles.css", "/app.js", "/icon.svg", "/manifest.webmanifest",
+  "/", "/index.html", "/styles.css", "/app.js", "/icon.svg", "/icons/icon-180.png", "/icons/icon-192.png", "/manifest.webmanifest",
   "/vendor/leaflet/leaflet.css", "/vendor/leaflet/leaflet.js",
 ];
 

@@ -15,6 +15,7 @@
 90020	FAIL	OSコマンドインジェクション（能動スキャン）
 # WARN: 報告はするが CI は止めない（要観察）
 10027	WARN	コメント中の気になる語句：日本語コメントの誤検知が多い。内容は都度確認
+10031	WARN	利用者が操作できる HTML 属性：HTML は常に同じ静的ファイルで、URL の値を埋め込まない。マイリストのフォームの値（want）が固定の data-mytab="want" と偶然一致した誤検知。フォームは method="dialog" で URL に送らない
 # IGNORE: このアプリでは該当しない（理由を必ず書く）
 10035	IGNORE	HSTS：CI は HTTP のため。HTTPS（TRUST_PROXY=1 + X-Forwarded-Proto: https）では送り、単体テストで確認済み
 90004	IGNORE	COEP：require-corp にすると、CORP ヘッダーを付けていないホットペッパーの店舗写真と OpenStreetMap の地図が表示できなくなる。COOP と CORP は送っている
