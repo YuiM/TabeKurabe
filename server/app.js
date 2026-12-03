@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { searchHotpepper, FILTERS, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
+import { searchHotpepper, FILTERS, GENRES, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
 import { createAreaResolver, createAreaSuggester } from "./areas.js";
 import { openStatus } from "./hours.js";
 import { searchGoogle } from "./sources/google.js";
@@ -66,12 +66,14 @@ export function parseQuery(searchParams) {
     at: searchParams.get("at") || null, // この日時（日本時間）の営業状態で判定する。なければ今
     page: num("page") ?? 1,
     party: num("party"),
+    genre: searchParams.get("genre") || null,
   };
   if (q.party !== null && !(Number.isInteger(q.party) && q.party >= 2 && q.party <= 200)) return { error: "party が不正です" };
   if (!(Number.isInteger(q.page) && q.page >= 1 && q.page <= 10)) return { error: "page が不正です" };
   if (q.at !== null && !isJstDateTime(q.at)) return { error: "at は 2026-12-18T19:00 の形で指定してください" };
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
+  if (q.genre !== null && !Object.hasOwn(GENRES, q.genre)) return { error: "genre が不正です" };
   if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
   if (q.ids.length) return { query: q };
   if (q.lat !== null && !(Math.abs(q.lat) <= 90)) return { error: "lat が不正です" };
@@ -125,7 +127,7 @@ export function createApp({
     const origin = q.lat !== null ? { lat: q.lat, lng: q.lng } : null;
     let results = mergeResults(lists, origin);
     // 条件で絞り込んだときは、条件を確かめられないホットペッパー以外だけの店を外す
-    if (q.filters.length || q.openNow) results = results.filter((r) => r.hotpepper);
+    if (q.filters.length || q.openNow || q.genre) results = results.filter((r) => r.hotpepper);
     // 予算の上限：予算区分の上限がその金額以下の店だけ残す（予算が不明な店は外す）
     if (q.budgetMax) results = results.filter((r) => r.hotpepper?.budgetMax != null && r.hotpepper.budgetMax <= q.budgetMax);
     // 共有リンク（ids 指定）のときは、指定された順に並べる
@@ -167,7 +169,7 @@ export function createApp({
 
     if (p === "/api/health" || p === "/healthz") {
       allow("GET", "HEAD");
-      return { ok: true, demo, sources: providers.map((pr) => pr.name), filters: FILTERS };
+      return { ok: true, demo, sources: providers.map((pr) => pr.name), filters: FILTERS, genres: GENRES };
     }
     if (p === "/api/search") {
       allow("GET", "HEAD");

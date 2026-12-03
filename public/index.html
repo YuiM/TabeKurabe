@@ -55,6 +55,11 @@
               <option value="10000">〜10,000円</option>
             </select>
           </label>
+          <label>ジャンル
+            <select id="genre">
+              <option value="">指定なし</option>
+            </select>
+          </label>
           <label>いつ
             <select id="when">
               <option value="">今</option>
@@ -100,6 +105,7 @@
     </section>
 
     <p id="notice" class="notice" hidden></p>
+    <p id="anchor" class="anchor" hidden><span id="anchor-text"></span> <button type="button" id="anchor-clear" class="chip">解除</button></p>
     <div class="result-head">
       <p id="summary" class="summary" aria-live="polite"></p>
       <div class="view-toggle" role="group" aria-label="表示の切り替え" hidden id="view-toggle">

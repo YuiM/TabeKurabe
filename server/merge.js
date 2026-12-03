@@ -35,6 +35,7 @@ export function mergeResults(lists, origin = null) {
       hit[entry.source] = entry[entry.source];
       hit.photo ??= entry.photo;
       hit.genre ??= entry.genre;
+      hit.genreCode ??= entry.genreCode;
       if (entry.source === "hotpepper") { hit.name = entry.name; hit.address = entry.address || hit.address; }
     } else {
       merged.push({ ...entry, sources: [entry.source], source: undefined });

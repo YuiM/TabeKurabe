@@ -12,6 +12,9 @@ const SHOPS = [
   { name: "ビストロ テスト", genre: "フレンチ", hp: null, g: [4.0, 221], pos: at(0.004, 0.003) },
 ];
 
+// デモの店のジャンル → ホットペッパーのジャンルコード
+const GENRE_CODE = { 焼き鳥: "G001", イタリアン: "G006", ラーメン: "G013", 寿司: "G004", 居酒屋: "G001", カフェ: "G014", フレンチ: "G006" };
+
 const ADDRESS = "東京都渋谷区道玄坂（サンプル）";
 // キーワードをスペースで区切り、すべての語が店名・ジャンル・住所のどれかに含まれれば一致
 const match = (s, kw) => (kw ?? "").split(/\s+/).filter(Boolean)
@@ -19,13 +22,13 @@ const match = (s, kw) => (kw ?? "").split(/\s+/).filter(Boolean)
 
 const FEATURE_KEYS = ["private_room", "free_drink", "non_smoking", "card", "lunch", "midnight", "charter", "free_food", "tatami", "horigotatsu", "child", "english"];
 
-export function demoHotpepper({ keyword, filters = [], ids = [], page = 1, party = null }) {
+export function demoHotpepper({ keyword, filters = [], ids = [], page = 1, party = null, genre = null }) {
   if (page > 1) return { items: [], total: 0 };
   const items = SHOPS.map((s, i) => ({ s, id: `demo-hp-${i}` }))
-    .filter(({ s, id }) => s.hp && (ids.length ? ids.includes(id) : match(s, keyword) && filters.every((f) => s.f.includes(f)) && (!party || s.seats >= party)))
+    .filter(({ s, id }) => s.hp && (ids.length ? ids.includes(id) : match(s, keyword) && filters.every((f) => s.f.includes(f)) && (!party || s.seats >= party) && (!genre || GENRE_CODE[s.genre] === genre)))
     .map(({ s, id }) => ({
       source: "hotpepper", id, name: s.name, address: ADDRESS,
-      ...s.pos, genre: s.genre, photo: null,
+      ...s.pos, genre: s.genre, genreCode: GENRE_CODE[s.genre], photo: null,
       hotpepper: {
         url: null, budget: s.hp, budgetAverage: null, budgetMax: s.max, catch: "サンプルデータです", access: "渋谷駅から徒歩5分",
         open: "17:00〜23:00", close: s.close, capacity: s.seats, partyCapacity: s.seats,

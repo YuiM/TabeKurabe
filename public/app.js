@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
 let position = null;
+// 「近くの似たお店」：この店の位置を中心に、同じジャンルの店を探しているとき { key, name, lat, lng, prevKeyword }
+let anchor = null;
 let filterLabels = {};
 const activeFilters = new Set();
 const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
@@ -195,8 +197,55 @@ function card(shop) {
       hp?.features && featureTags(hp.features),
       hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
     ),
-    el("div", { className: "actions" }, el("div", { className: "row" }, pickButton(shop), saveButton(shop)), el("nav", { className: "sites", ariaLabel: `${shop.name}をほかのサイトで見る` }, siteLinks(shop))),
+    el("div", { className: "actions" }, el("div", { className: "row" }, pickButton(shop), saveButton(shop), similarButton(shop)), el("nav", { className: "sites", ariaLabel: `${shop.name}をほかのサイトで見る` }, siteLinks(shop))),
   );
+}
+
+// 満席・定休日のときの代わりに：この店の近く（500m）で、同じジャンルの店を探す
+function similarButton(shop) {
+  if (shop.lat == null || shop.lng == null || !shop.genreCode || anchor?.key === shop.key) return null;
+  return el("button", { type: "button", className: "chip similar", textContent: "近くの似たお店",
+    title: `${shop.name}から500m以内で、同じジャンル（${shop.genre ?? ""}）のお店を探します`,
+    onclick: () => findSimilar(shop) });
+}
+
+function findSimilar(shop) {
+  // 解除したときに元の検索へ戻せるよう、最初の検索条件を覚えておく
+  const prev = anchor?.prev ?? { keyword: $("keyword").value, radius: $("radius").value, sort: $("sort").value, genre: $("genre").value };
+  anchor = { key: shop.key, name: shop.name, lat: shop.lat, lng: shop.lng, prev };
+  $("keyword").value = "";
+  if ([...$("genre").options].some((o) => o.value === shop.genreCode)) $("genre").value = shop.genreCode;
+  $("radius").value = "500";
+  refreshSortOptions();
+  $("sort").value = "distance";
+  updateOptionsCount();
+  renderAnchor();
+  if ($("compare").open) $("compare").close();
+  if ($("mylist").open) $("mylist").close();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  search({ collapse: true });
+}
+
+function clearAnchor({ restore = true } = {}) {
+  if (!anchor) return;
+  const { prev } = anchor;
+  anchor = null;
+  renderAnchor();
+  $("genre").value = prev.genre;
+  $("radius").value = prev.radius;
+  updateOptionsCount();
+  refreshSortOptions();
+  if (!restore) return;
+  $("keyword").value = prev.keyword;
+  $("sort").value = prev.sort;
+  refreshSortOptions();
+  if (hasQuery()) search();
+  else { $("results").replaceChildren(); $("summary").textContent = ""; $("view-toggle").hidden = true; renderStart(); $("start").hidden = false; }
+}
+
+function renderAnchor() {
+  $("anchor").hidden = !anchor;
+  $("anchor-text").textContent = anchor ? `「${anchor.name}」の近くの似たお店` : "";
 }
 
 // 店までの徒歩ルート。iPhone・iPad では Apple マップ、それ以外は Google マップで開く
@@ -247,11 +296,12 @@ function showSkeleton() {
 // 0件のとき：次にできることを出す
 function emptyState() {
   const actions = [];
-  if (activeFilters.size || $("budget").value || $("party").value || $("when").value) {
+  if (activeFilters.size || $("budget").value || $("party").value || $("when").value || $("genre").value) {
     actions.push(el("button", { type: "button", className: "chip", textContent: "条件をすべて外す", onclick: () => {
       activeFilters.clear();
       $("budget").value = "";
       $("party").value = "";
+      $("genre").value = "";
       $("when").value = "";
       $("when-custom").hidden = true;
       for (const c of document.querySelectorAll("#filters .chip")) c.setAttribute("aria-pressed", "false");
@@ -259,7 +309,7 @@ function emptyState() {
       search();
     } }));
   }
-  if (position && Number($("radius").value) < 3000) {
+  if ((position || anchor) && Number($("radius").value) < 3000) {
     actions.push(el("button", { type: "button", className: "chip", textContent: "範囲を3kmに広げる", onclick: () => { $("radius").value = "3000"; search(); } }));
   }
   return el("li", { className: "empty" },
@@ -799,7 +849,9 @@ let currentParams = null, currentPage = 1;
 
 function buildParams() {
   const params = new URLSearchParams({ keyword: $("keyword").value.trim(), radius: $("radius").value, sort: $("sort").value });
-  if (position) { params.set("lat", position.lat); params.set("lng", position.lng); }
+  const center = anchor ?? position;
+  if (center) { params.set("lat", center.lat); params.set("lng", center.lng); }
+  if ($("genre").value) params.set("genre", $("genre").value);
   const filters = [...activeFilters].filter((f) => f !== OPEN_NOW);
   if (filters.length) params.set("filters", filters.join(","));
   if (activeFilters.has(OPEN_NOW)) params.set("open_now", "1");
@@ -811,11 +863,13 @@ function buildParams() {
 }
 
 function summaryText(data, count) {
-  const where = data.area ? `${data.area.pref && data.area.pref !== data.area.name ? `${data.area.pref}・` : ""}${data.area.name}で ` : position ? "現在地の周辺で " : "";
+  const where = anchor ? `${anchor.name}から${Number($("radius").value) < 1000 ? `${$("radius").value}m` : `${Number($("radius").value) / 1000}km`}以内で `
+    : data.area ? `${data.area.pref && data.area.pref !== data.area.name ? `${data.area.pref}・` : ""}${data.area.name}で ` : position ? "現在地の周辺で " : "";
   const sources = data.status.filter((s) => s.ok).map((s) => s.source);
   const via = sources.length > 1 ? `（${sources.map((s) => SOURCE_LABEL[s]).join("・")}）` : "";
   const when = data.at ? `・${fmtDate(data.at)}の営業状態` : "";
-  return `${where}${count}店${via}${when}`;
+  const genre = $("genre").value ? `${$("genre").selectedOptions[0].textContent}の ` : "";
+  return `${where}${genre}${count}店${via}${when}`;
 }
 
 // 「いつ行く？」の選択 → 日本時間の「2026-12-05T19:00」。今なら null
@@ -829,7 +883,7 @@ function currentAt() {
 
 async function search({ more = false, collapse = false } = {}) {
   const params = more ? new URLSearchParams(currentParams) : buildParams();
-  if (!params.get("keyword") && !position) { $("summary").textContent = "キーワードを入れるか「現在地」を選んでください"; return; }
+  if (!params.get("keyword") && !position && !anchor) { $("summary").textContent = "キーワードを入れるか「現在地」を選んでください"; return; }
   currentPage = more ? currentPage + 1 : 1;
   params.set("page", String(currentPage));
   if (!more) {
@@ -840,7 +894,7 @@ async function search({ more = false, collapse = false } = {}) {
     // 再読み込みや共有で同じ検索を開けるよう、キーワードを URL に残す（現在地は個人情報なので残さない）
     if (!new URLSearchParams(location.search).get("poll")) {
       const kw = params.get("keyword");
-      history.replaceState(null, "", kw && !position ? `/?q=${encodeURIComponent(kw)}` : "/");
+      history.replaceState(null, "", kw && !position && !anchor ? `/?q=${encodeURIComponent(kw)}` : "/");
     }
     // スマホでは検索したら条件を畳み、結果を広く見せる（条件チップを続けて選んでいる間は畳まない）
     if (collapse && narrow.matches) setOptionsOpen(false);
@@ -857,7 +911,8 @@ async function search({ more = false, collapse = false } = {}) {
     for (const s of data.status.filter((s) => !s.ok)) notes.push(`${SOURCE_LABEL[s.source]} から取得できませんでした：${s.error}`);
     $("notice").hidden = !notes.length;
     $("notice").textContent = notes.join(" / ");
-    showResults(data.results, { append: more });
+    // 「近くの似たお店」では、元の店そのものは出さない
+    showResults(anchor ? data.results.filter((r) => r.key !== anchor.key) : data.results, { append: more });
     if (!lastResults.length) $("results").replaceChildren(emptyState());
     $("summary").textContent = summaryText(data, lastResults.length);
     $("more").hidden = !data.hasMore;
@@ -883,7 +938,7 @@ function setOptionsOpen(open) {
   $("toggle-options").setAttribute("aria-expanded", String(open));
 }
 function updateOptionsCount() {
-  const n = activeFilters.size + ($("budget").value ? 1 : 0) + ($("party").value ? 1 : 0) + ($("when").value ? 1 : 0);
+  const n = activeFilters.size + ["budget", "party", "when", "genre"].filter((id) => $(id).value).length;
   // 日時を指定したら「営業中」チップは「その時間に営業」
   const chip = [...$("filters").children].find((c) => c.dataset.key === OPEN_NOW);
   if (chip) chip.textContent = $("when").value ? "その時間に営業" : "営業中";
@@ -909,19 +964,20 @@ let enabled = new Set(["hotpepper", "google"]);
 function refreshSortOptions() {
   for (const opt of $("sort").options) {
     const need = opt.dataset.needs;
-    const ok = !need || (need === "location" ? position !== null : enabled.has(need));
+    const ok = !need || (need === "location" ? Boolean(position || anchor) : enabled.has(need));
     opt.hidden = opt.disabled = !ok;
   }
   if ($("sort").selectedOptions[0]?.disabled) $("sort").value = "recommend";
 }
 
-const hasQuery = () => $("results").childElementCount || $("keyword").value.trim() || position;
+const hasQuery = () => $("results").childElementCount || $("keyword").value.trim() || position || anchor;
 
 const ready = api("/api/health").then((h) => {
   enabled = new Set(h.sources);
   filterLabels = h.filters ?? {};
   if (enabled.has("google")) $("credit").append(" / Google");
   refreshSortOptions();
+  $("genre").append(...Object.entries(h.genres ?? {}).map(([code, name]) => el("option", { value: code, textContent: name })));
   const chips = { [OPEN_NOW]: "営業中", ...filterLabels };
   $("filters").replaceChildren(...Object.entries(chips).map(([key, label]) => {
     const chip = el("button", { type: "button", className: "chip", textContent: label });
@@ -945,6 +1001,7 @@ function locate() {
   navigator.geolocation.getCurrentPosition(
     (p) => {
       position = { lat: p.coords.latitude.toFixed(5), lng: p.coords.longitude.toFixed(5) };
+      clearAnchor({ restore: false });
       locateBtn.setAttribute("aria-pressed", "true");
       refreshSortOptions();
       search({ collapse: true });
@@ -954,7 +1011,12 @@ function locate() {
   );
 }
 
-form.addEventListener("submit", (e) => { e.preventDefault(); search({ collapse: true }); });
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  // キーワードを入れて検索し直したら、「近くの似たお店」をやめて普通の検索に戻る
+  if (anchor && $("keyword").value.trim()) clearAnchor({ restore: false });
+  search({ collapse: true });
+});
 
 // 地名の入力候補：最初の語を打っている間だけ、エリア名を候補に出す（日本語の変換中は取りにいかない）
 let suggestTimer = null, lastSuggest = "";
@@ -976,6 +1038,9 @@ $("keyword").addEventListener("compositionend", () => $("keyword").dispatchEvent
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
 $("budget").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("party").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
+$("genre").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
+$("radius").addEventListener("change", () => { if (anchor) search(); });
+$("anchor-clear").addEventListener("click", () => clearAnchor());
 $("when").addEventListener("change", () => {
   const custom = $("when").value === "custom";
   $("when-custom").hidden = !custom;
