@@ -108,11 +108,23 @@ function saveButton(shop) {
   return btn;
 }
 
+const todayJst = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+const syncVisitFields = () => {
+  const visited = $("save-form").elements.status.value === "visited";
+  $("visit-fields").hidden = !visited;
+  // iPhone では空の日付欄が何も表示されず分かりにくいので、「行った」にしたら今日を入れておく
+  if (visited && !$("save-visited-on").value) $("save-visited-on").value = todayJst();
+};
+
 function openSaveDialog(shop) {
   editing = shop;
   const e = mylist.get(shop.key);
   $("save-shop").textContent = shop.name;
   for (const r of $("save-form").elements.status) r.checked = r.value === (e?.status ?? "want");
+  for (const r of $("save-form").elements.rating) r.checked = r.value === String(e?.rating ?? "");
+  $("save-visited-on").value = e?.visitedOn ?? "";
+  $("save-visited-on").max = todayJst();
+  syncVisitFields();
   $("save-memo").value = e?.memo ?? "";
   $("save-delete").hidden = !e;
   $("save-dialog").showModal();
@@ -126,7 +138,13 @@ function submitSave(ev) {
   const memo = $("save-memo").value.trim().slice(0, 200);
   const prev = mylist.get(editing.key);
   if (!prev && mylist.size >= MYLIST_MAX) { toast(`マイリストは${MYLIST_MAX}店までです`); return; }
-  mylist.set(editing.key, { shop: prev?.shop ?? editing, status, memo, savedAt: prev?.savedAt ?? Date.now(), updatedAt: Date.now() });
+  // 行ったお店：自分の評価（★1〜5）と行った日。「行った」にしたときに日付が空なら今日にする
+  const rating = Number($("save-form").elements.rating.value) || null;
+  const visitedOn = status === "visited" ? ($("save-visited-on").value || todayJst()) : null;
+  mylist.set(editing.key, {
+    shop: prev?.shop ?? editing, status, memo, savedAt: prev?.savedAt ?? Date.now(), updatedAt: Date.now(),
+    rating: status === "visited" ? rating : null, visitedOn,
+  });
   mylistTab = status; // 一覧を開いているときは、変更した店が見えるタブに移る
   saveMylist();
   $("save-dialog").close();
@@ -141,19 +159,51 @@ function deleteSaved() {
   toast("マイリストから削除しました");
 }
 
+// マイリストを開いたときに取り直した最新の情報（営業状態など）。key → 店
+let mylistFresh = new Map(), mylistOpenOnly = false;
+const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+
+async function refreshMylist() {
+  const ids = [...mylist.values()].map((e) => e.shop).filter((s) => s.hotpepper && /^(J\d{6,12}|demo-hp-\d{1,2})$/.test(s.id)).map((s) => s.id);
+  const fresh = new Map();
+  // API は1回20店まで
+  for (let i = 0; i < ids.length; i += 20) {
+    try {
+      const data = await api(`/api/search?ids=${encodeURIComponent(ids.slice(i, i + 20).join(","))}`);
+      for (const r of data.results) fresh.set(`hotpepper:${r.id}`, r);
+    } catch { /* 取り直せなくても保存した情報で表示できる */ }
+  }
+  mylistFresh = fresh;
+  if ($("mylist").open) renderMylist();
+}
+
 function renderMylist() {
+  $("mylist-open-only").setAttribute("aria-pressed", String(mylistOpenOnly));
+  $("mylist-share").hidden = mylistTab !== "want";
   for (const b of document.querySelectorAll("[data-mytab]")) {
     const n = [...mylist.values()].filter((e) => e.status === b.dataset.mytab).length;
     b.setAttribute("aria-pressed", String(b.dataset.mytab === mylistTab));
     b.textContent = `${b.dataset.mytab === "visited" ? "行った" : "行きたい"}（${n}）`;
   }
-  const entries = [...mylist.values()].filter((e) => e.status === mylistTab).sort((a, b) => b.updatedAt - a.updatedAt);
+  // 「行った」は行った日の新しい順、「行きたい」は更新順
+  const entries = [...mylist.values()].filter((e) => e.status === mylistTab)
+    .filter((e) => !mylistOpenOnly || mylistFresh.get(e.shop.key)?.hours?.state === "open")
+    .sort((a, b) => (mylistTab === "visited" ? (b.visitedOn ?? "").localeCompare(a.visitedOn ?? "") : 0) || b.updatedAt - a.updatedAt);
+  const emptyText = mylistOpenOnly ? "いま営業中のお店はありません"
+    : mylistTab === "visited" ? "「行った」お店はまだありません。行ったお店は評価とメモを残しておけます" : "気になるお店は「♡ 保存」でここに残せます";
   $("mylist-items").replaceChildren(...(entries.length ? entries.map((e) => {
     const s = e.shop;
+    const fresh = mylistFresh.get(s.key);
+    const facts = [
+      e.rating && el("span", { className: "my-rating", textContent: stars(e.rating), ariaLabel: `自分の評価 ${e.rating}` }),
+      e.visitedOn && el("span", { textContent: `${e.visitedOn.replaceAll("-", "/")} に行った` }),
+      hoursBadge(fresh?.hours),
+    ].filter(Boolean);
     return el("li", { className: "my-item" },
       s.photo ? el("img", { className: "thumb", src: s.photo, alt: "", loading: "lazy" }) : el("div", { className: "thumb empty", ariaHidden: "true", textContent: "🍽" }),
       el("div", { className: "body" },
         el("strong", { textContent: s.name }),
+        facts.length ? el("p", { className: "facts" }, facts) : null,
         el("p", { className: "meta", textContent: [s.genre, s.hotpepper?.access || s.address].filter(Boolean).join("・") }),
         e.memo && el("p", { className: "memo", textContent: e.memo }),
         el("div", { className: "sites" },
@@ -161,11 +211,95 @@ function renderMylist() {
           pickButton(s), directionsLink(s),
           s.hotpepper?.url && el("a", { className: "hotpepper", href: s.hotpepper.url, target: "_blank", rel: "noopener noreferrer", textContent: "ホットペッパー" }))),
     );
-  }) : [el("li", { className: "empty", textContent: mylistTab === "visited" ? "「行った」お店はまだありません。行ったお店はメモを残しておけます" : "気になるお店は「♡ 保存」でここに残せます" })]));
+  }) : [el("li", { className: "empty", textContent: emptyText })]));
+}
+
+// 「行きたい」お店を共有リンクにする（ホットペッパーの店、20店まで）
+async function shareMylist() {
+  const ids = [...mylist.values()].filter((e) => e.status === "want" && e.shop.hotpepper).map((e) => e.shop.id).slice(0, 20);
+  if (!ids.length) return toast("共有できるお店がありません（ホットペッパーに載っている店だけ共有できます）");
+  const url = `${location.origin}/?ids=${encodeURIComponent(ids.join(","))}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: "食べくらべ：行きたいお店", url }); return; }
+    await navigator.clipboard.writeText(url);
+    toast(`行きたいお店${ids.length}店のリンクをコピーしました`);
+  } catch (err) {
+    if (err?.name !== "AbortError") toast(`このリンクを送ってください：${url}`);
+  }
+}
+
+// ---- マイリストの書き出し・読み込み（ほかの端末へ移す） ----
+function exportMylist() {
+  if (!mylist.size) return toast("マイリストが空です");
+  const body = JSON.stringify({ app: "tabekurabe", kind: "mylist", version: 1, exportedAt: new Date().toISOString(), items: [...mylist.values()] }, null, 2);
+  const url = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+  const a = el("a", { href: url, download: `tabekurabe-mylist-${todayJst()}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast(`${mylist.size}店を書き出しました`);
+}
+
+// 読み込むファイルは信用しない：使う項目だけを、決まった形・長さで取り出す。リンクと画像は https だけ
+const URL_KEYS = new Set(["url", "photo", "coupon", "tabelog", "ikyu"]);
+const safeHttps = (v) => { try { return new URL(v).protocol === "https:" ? v.slice(0, 2000) : null; } catch { return null; } };
+function cleanValue(v, key, depth) {
+  if (typeof v === "string") return URL_KEYS.has(key) ? safeHttps(v) : v.slice(0, 500);
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "boolean" || v === null) return v;
+  if (depth >= 3 || typeof v !== "object") return null;
+  if (Array.isArray(v)) return v.slice(0, 20).map((x) => cleanValue(x, "", depth + 1));
+  const out = {};
+  for (const [k, x] of Object.entries(v).slice(0, 40)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = cleanValue(x, k, depth + 1);
+  }
+  return out;
+}
+function cleanEntry(e) {
+  const shop = e && typeof e === "object" ? cleanValue(e.shop, "shop", 0) : null;
+  if (!shop || typeof shop.key !== "string" || !/^(hotpepper|google):[\w-]{1,100}$/.test(shop.key) || typeof shop.name !== "string" || !shop.name.trim()) return null;
+  if (shop.links !== null && typeof shop.links !== "object") shop.links = null;
+  shop.links ??= {};
+  const time = (t) => (Number.isFinite(t) && t > 0 && t < 4102444800000 ? t : Date.now());
+  const status = e.status === "visited" ? "visited" : "want";
+  return {
+    shop,
+    status,
+    memo: typeof e.memo === "string" ? e.memo.slice(0, 200) : "",
+    savedAt: time(e.savedAt), updatedAt: time(e.updatedAt),
+    rating: status === "visited" && Number.isInteger(e.rating) && e.rating >= 1 && e.rating <= 5 ? e.rating : null,
+    visitedOn: status === "visited" && typeof e.visitedOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.visitedOn) ? e.visitedOn : null,
+  };
+}
+
+async function importMylist(ev) {
+  const file = ev.target.files?.[0];
+  ev.target.value = ""; // 同じファイルをもう一度選べるように
+  if (!file) return;
+  if (file.size > 1_000_000) return toast("ファイルが大きすぎます（1MB まで）");
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { return toast("読み込めませんでした（食べくらべで書き出したファイルを選んでください）"); }
+  if (data?.app !== "tabekurabe" || data?.kind !== "mylist" || !Array.isArray(data.items)) return toast("食べくらべのマイリストのファイルではありません");
+  let added = 0, updated = 0, skipped = 0;
+  for (const raw of data.items.slice(0, MYLIST_MAX)) {
+    const e = cleanEntry(raw);
+    if (!e) { skipped++; continue; }
+    const prev = mylist.get(e.shop.key);
+    if (prev && prev.updatedAt >= e.updatedAt) continue; // 新しい方を残す
+    if (!prev && mylist.size >= MYLIST_MAX) { skipped++; continue; }
+    mylist.set(e.shop.key, e);
+    prev ? updated++ : added++;
+  }
+  saveMylist();
+  refreshMylist();
+  toast(`読み込みました：追加 ${added}店・更新 ${updated}店${skipped ? `・読み込めなかった ${skipped}件` : ""}`);
 }
 
 function openMylist() {
   renderMylist();
+  refreshMylist();
   $("mylist").showModal();
   $("mylist-title").focus();
 }
@@ -1165,7 +1299,34 @@ $("tray-share").addEventListener("click", openShareDialog);
 $("compare-share").addEventListener("click", () => (compareKind === "poll" ? shareCurrentPage() : openShareDialog()));
 $("tray-clear").addEventListener("click", () => { shortlist.clear(); saveShortlist(); });
 $("compare-close").addEventListener("click", () => $("compare").close());
-$("compare").addEventListener("click", (e) => { if (e.target === $("compare")) $("compare").close(); });
+// 外側（背景）をタップしたら閉じる。ダイアログの中の余白も target がダイアログ自身になるため、位置で外側かを確かめる
+// （スマホで、ボタンの少し横の余白をタップしただけで閉じてしまわないように）
+function closeOnBackdrop(dialog) {
+  dialog.addEventListener("click", (e) => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) dialog.close();
+  });
+}
+closeOnBackdrop($("compare"));
+
+// iPhone ではキーボードが開いても画面（レイアウト）の高さは変わらず、ダイアログの下の方の入力欄がキーボードに隠れる。
+// キーボードが開いている間は、ダイアログを見えている範囲に合わせ、入力中の欄をその中に表示する
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const root = document.documentElement;
+  const fit = () => {
+    const keyboard = window.innerHeight - vv.height > 120;
+    root.classList.toggle("kb-open", keyboard);
+    root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+    root.style.setProperty("--vv-h", `${Math.round(vv.height)}px`);
+    const active = document.activeElement;
+    if (keyboard && active?.closest("dialog[open]")) requestAnimationFrame(() => active.scrollIntoView({ block: "nearest" }));
+  };
+  vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
+}
 $("share-form").addEventListener("submit", createPoll);
 $("add-date").addEventListener("click", () => addDateInput());
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
@@ -1179,9 +1340,14 @@ for (const id of ["split-total", "split-people", "split-unit"]) $(id).addEventLi
 $("split-copy").addEventListener("click", copySplit);
 $("open-mylist").addEventListener("click", openMylist);
 $("mylist-close").addEventListener("click", () => $("mylist").close());
-$("mylist").addEventListener("click", (e) => { if (e.target === $("mylist")) $("mylist").close(); });
+closeOnBackdrop($("mylist"));
 for (const b of document.querySelectorAll("[data-mytab]")) b.addEventListener("click", () => { mylistTab = b.dataset.mytab; renderMylist(); });
 $("save-form").addEventListener("submit", submitSave);
+for (const r of $("save-form").elements.status) r.addEventListener("change", syncVisitFields);
+$("mylist-open-only").addEventListener("click", () => { mylistOpenOnly = !mylistOpenOnly; renderMylist(); });
+$("mylist-share").addEventListener("click", shareMylist);
+$("mylist-export").addEventListener("click", exportMylist);
+$("mylist-import").addEventListener("change", importMylist);
 $("save-cancel").addEventListener("click", () => $("save-dialog").close());
 $("save-delete").addEventListener("click", deleteSaved);
 

@@ -112,9 +112,11 @@ export function createApp({
     if (cached) return withStatus(cached);
     // キーワードの中の地名をエリアの条件にする（現在地・共有リンクのときは不要）
     let q = { ...input, area: null };
+    let areaFailed = false;
     if (resolveArea && q.keyword && q.lat === null && !q.ids.length) {
-      const { area, keyword } = await resolveArea(q.keyword);
+      const { area, keyword, failed } = await resolveArea(q.keyword);
       if (area) q = { ...q, area, keyword };
+      areaFailed = failed;
     }
     const runs = providers.map((p) => (p.name === "google" && q.page > 1 ? Promise.resolve([]) : p.run(p.name === "google" ? input : q)));
     const settled = await Promise.allSettled(runs);
@@ -142,7 +144,8 @@ export function createApp({
       page: q.page,
       hasMore: !q.ids.length && hpTotal > q.page * PAGE_SIZE && q.page < 10,
     };
-    if (status.every((s) => s.ok)) cache.set(cacheKey, out); // 失敗を含む結果は覚えない
+    // 失敗を含む結果は覚えない（地名の判定に失敗したときも。次の検索でエリアを判定し直す）
+    if (status.every((s) => s.ok) && !areaFailed) cache.set(cacheKey, out);
     return withStatus(out);
 
     // 営業中かどうかは時刻で変わるので、キャッシュした結果にも毎回付け直す
