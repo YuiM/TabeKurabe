@@ -11,6 +11,7 @@ const VOTER = /^[a-f0-9]{32}$/;
 export const MAX_DATES = 5;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const ANSWERS = new Set(["yes", "maybe", "no"]);
+export const MAX_COMMENT = 100;
 
 // 日程の候補：「2026-12-18T19:00」形式。実在する日時で、重複なし、最大5つ、古い順に並べる
 export function cleanDates(input, now = Date.now()) {
@@ -75,6 +76,13 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       ON CONFLICT (poll_id, voter) DO UPDATE SET name = excluded.name, shop_id = excluded.shop_id, updated_at = excluded.updated_at`),
     remove: db.prepare("DELETE FROM votes WHERE poll_id = ? AND voter = ?"),
     purge: db.prepare("DELETE FROM polls WHERE created_at < ?"),
+    setShops: db.prepare("UPDATE polls SET shop_ids = ? WHERE id = ?"),
+    comments: db.prepare("SELECT voter, name, text FROM comments WHERE poll_id = ? ORDER BY updated_at"),
+    countCommenters: db.prepare("SELECT COUNT(*) AS n FROM comments WHERE poll_id = ?"),
+    hasCommenter: db.prepare("SELECT 1 FROM comments WHERE poll_id = ? AND voter = ?"),
+    upsertComment: db.prepare(`INSERT INTO comments (poll_id, voter, name, text, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (poll_id, voter) DO UPDATE SET name = excluded.name, text = excluded.text, updated_at = excluded.updated_at`),
+    removeComment: db.prepare("DELETE FROM comments WHERE poll_id = ? AND voter = ?"),
   };
   const cutoff = () => clock() - POLL_TTL_DAYS * DAY;
   // 投票の順番（updated_at）が同じミリ秒で並ばないよう、前回より必ず大きい値にする
@@ -124,6 +132,7 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,
         isOwner: Boolean(me && row.owner && me === row.owner),
         decided: row.decided_shop ?? null,
+        comments: stmt.comments.all(row.id).map((c) => ({ name: c.name, text: c.text, me: c.voter === me })),
         ...schedule(row, me),
       };
     },
@@ -175,6 +184,34 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const isNew = !stmt.hasAnswerer.get(row.id, voter);
       if (isNew && stmt.countAnswerers.get(row.id).n >= MAX_VOTERS) throw new HttpError(409, `答えられるのは${MAX_VOTERS}人までです`);
       stmt.upsertAnswer.run(row.id, voter, name, JSON.stringify(clean), stamp());
+    },
+
+    // 幹事があとから候補の店を足す（合わせて6店まで。決定後は足せない）。投票済みの票はそのまま
+    addShops(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const me = requireVoter(input?.voter);
+      if (!row.owner || me !== row.owner) throw new HttpError(403, "お店を追加できるのは投票を作った人だけです");
+      if (row.decided_shop) throw new HttpError(409, "お店は決定済みです");
+      const add = Array.isArray(input?.ids) ? input.ids : [];
+      if (!add.length || add.some((i) => typeof i !== "string" || !SHOP_ID.test(i))) throw new HttpError(400, "ids が不正です");
+      const ids = [...new Set([...JSON.parse(row.shop_ids), ...add])];
+      if (ids.length > MAX_SHOPS) throw new HttpError(400, `候補は合わせて${MAX_SHOPS}店までです`);
+      stmt.setShops.run(JSON.stringify(ids), row.id);
+    },
+
+    // ひとこと（1人1つ。空にすると消える）。決定後も書ける（「遅れます」など）
+    comment(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const voter = requireVoter(input?.voter);
+      const text = cleanText(input?.text, MAX_COMMENT);
+      if (!text) { stmt.removeComment.run(row.id, voter); return; }
+      const name = cleanText(input?.name, 20);
+      if (!name) throw new HttpError(400, "名前を入れてください（20文字まで）");
+      const isNew = !stmt.hasCommenter.get(row.id, voter);
+      if (isNew && stmt.countCommenters.get(row.id).n >= MAX_VOTERS) throw new HttpError(409, `ひとことは${MAX_VOTERS}人までです`);
+      stmt.upsertComment.run(row.id, voter, name, text, stamp());
     },
 
     vote(id, input) {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 食べくらべ API
-  version: 0.8.0
+  version: 0.9.0
   description: |
     グルメ検索と、共有した候補への投票の API。
     書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
@@ -91,6 +91,46 @@ paths:
       responses:
         "200": { description: 決定後の集計 }
         "403": { description: 作った人ではない }
+  /api/polls/{id}/shops:
+    put:
+      summary: 幹事（投票を作った人）があとから候補の店を足す（合わせて6店まで。決定後は不可）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter, ids]
+              properties:
+                # スキャンでは幹事のトークンで成功させ、検査を深くする（店を足しても投票は締め切られない）
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                ids: { type: array, maxItems: 6, items: { type: string, example: demo-hp-2 } }
+      responses:
+        "200": { description: 追加後の投票 }
+        "400": { description: 入力エラー・6店を超える }
+        "403": { description: 作った人ではない }
+        "409": { description: 決定済み }
+  /api/polls/{id}/comment:
+    put:
+      summary: ひとことを書く（1人1つ。空なら消す。100文字まで）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter, text]
+              properties:
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                name: { type: string, maxLength: 20, example: たろう }
+                text: { type: string, maxLength: 100, example: 辛いのは苦手です }
+      responses:
+        "200": { description: 書いた後の投票 }
+        "400": { description: 入力エラー }
   /api/polls/{id}/availability:
     put:
       summary: 日程の都合（○△×）を答える

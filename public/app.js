@@ -351,6 +351,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
   compareKind = poll ? "poll" : shared ? "shared" : "shortlist";
   $("compare-title").textContent = title;
   renderVoter(poll);
+  renderPollExtras(poll);
   const leader = poll ? Math.max(0, ...Object.values(poll.tally)) : 0;
   const head = el("tr", {}, el("th", { scope: "col", className: "corner" }),
     shops.map((s) => el("th", { scope: "col" },
@@ -466,7 +467,8 @@ function renderVoter(poll) {
   if (decision) {
     const canCalendar = poll.decidedDate && decision.chosen;
     $("decided").replaceChildren(...[el("span", { textContent: decision.text }),
-      canCalendar && el("button", { type: "button", className: "chip", textContent: "📅 カレンダーに追加", onclick: () => downloadIcs(poll, decision.chosen) })].filter(Boolean));
+      canCalendar && el("button", { type: "button", className: "chip", textContent: "📅 カレンダーに追加", onclick: () => downloadIcs(poll, decision.chosen) }),
+      decision.chosen && el("button", { type: "button", className: "chip", textContent: "💴 割り勘", onclick: () => openSplit(poll) })].filter(Boolean));
   }
   renderSchedule(poll);
   if (!poll) return;
@@ -518,11 +520,113 @@ async function decideShop(poll, shopId, shops) {
   }
 }
 
+// 投票ページでは、検索して比較表を閉じても投票に戻れるよう、上に案内を出したままにする
 function showPollNotice() {
   const decision = decisionText(currentPoll);
-  $("notice").hidden = false;
-  $("notice").replaceChildren(decision ? `「${currentPoll.title}」：${decision.text}。` : `「${currentPoll.title}」の投票ページです。`,
+  $("poll-bar").hidden = false;
+  $("poll-bar").replaceChildren(decision ? `「${currentPoll.title}」：${decision.text}。` : `「${currentPoll.title}」の投票ページです。`,
     el("button", { type: "button", className: "chip", textContent: decision ? "結果を見る" : "投票を開く", onclick: refreshPoll }));
+}
+
+// ---- 候補の追加（幹事）・ひとこと ----
+// 幹事の「候補」（この端末の候補リスト）のうち、まだ投票にない店
+const shopsToAdd = (poll) => [...shortlist.values()].filter((s) => s.hotpepper && !poll.ids.includes(s.id));
+
+function renderPollExtras(poll) {
+  const box = $("add-shops");
+  const canAdd = poll?.isOwner && !poll.decided && poll.ids.length < MAX_SHORTLIST;
+  box.hidden = !canAdd;
+  if (canAdd) {
+    const extra = shopsToAdd(poll).slice(0, MAX_SHORTLIST - poll.ids.length);
+    box.replaceChildren(extra.length
+      ? el("button", { type: "button", className: "chip", textContent: `＋ 候補の${extra.length}店を投票に追加`,
+        title: extra.map((s) => s.name).join("、"), onclick: () => addShops(poll, extra) })
+      : el("p", { className: "hint", textContent: "お店を足すときは、閉じて検索し「＋ 候補に入れる」を押してから、上の「投票を開く」で戻ってください（6店まで）" }));
+  }
+  $("comments").hidden = !poll;
+  if (!poll) return;
+  $("comments-title").textContent = `ひとこと（${poll.comments.length}）`;
+  $("to-comments").textContent = `💬 ひとこと（${poll.comments.length}）`;
+  $("comment-list").replaceChildren(...(poll.comments.length
+    ? poll.comments.map((c) => el("li", { className: c.me ? "mine" : "" }, el("strong", { textContent: c.name }), c.text))
+    : [el("li", { className: "empty", textContent: "苦手な食べ物や遅れる連絡などを、みんなに伝えられます" })]));
+  const mine = poll.comments.find((c) => c.me);
+  if (document.activeElement !== $("comment-text")) $("comment-text").value = mine?.text ?? "";
+}
+
+async function addShops(poll, shops) {
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/shops`, { method: "PUT", body: { voter: voterToken, ids: shops.map((s) => s.id) } });
+    const data = await fetchPollShops();
+    showResults(data.results);
+    $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    toast(`${shops.length}店を投票に追加しました`);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function sendComment(ev) {
+  ev.preventDefault();
+  if (!currentPoll) return;
+  const text = $("comment-text").value.trim();
+  const name = $("voter-name").value.trim();
+  if (text && !name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
+  if (name) storage.set(NAME_KEY, name);
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(currentPoll.id)}/comment`, { method: "PUT", body: { voter: voterToken, name, text } });
+    $("comment-text").blur();
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    toast(text ? "ひとことを送りました" : "ひとことを消しました");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+// ---- 割り勘（この端末で計算するだけ。サーバーには送らない） ----
+const yen = (n) => `${n.toLocaleString("ja-JP")}円`;
+let splitPoll = null;
+
+function openSplit(poll) {
+  splitPoll = poll;
+  // 人数の目安：投票した人・決まった日に○△の人・ひとことの人（名前で数える）
+  const day = poll.schedule?.find((d) => d.date === poll.decidedDate);
+  const names = new Set([...poll.voters.map((v) => v.name), ...(day ? [...day.yes, ...day.maybe] : []), ...poll.comments.map((c) => c.name)]);
+  if (!$("split-people").value) $("split-people").value = String(Math.max(1, names.size));
+  renderSplit();
+  $("split-dialog").showModal();
+  $("split-title").focus();
+}
+
+// 1人あたり：単位で切り上げ（多く集まった分はおつり）と、単位で切り捨てて幹事が残りを払う、の2通り
+function splitBill(total, people, unit) {
+  if (!(Number.isInteger(total) && total > 0 && Number.isInteger(people) && people >= 1 && [1, 100, 500, 1000].includes(unit))) return null;
+  const up = Math.ceil(total / people / unit) * unit;
+  const down = Math.floor(total / people / unit) * unit;
+  return { up, extra: up * people - total, down, organizer: total - down * (people - 1) };
+}
+
+function splitInputs() {
+  return { total: Number($("split-total").value), people: Number($("split-people").value), unit: Number($("split-unit").value) };
+}
+
+function renderSplit() {
+  const { total, people, unit } = splitInputs();
+  const r = splitBill(total, people, unit);
+  $("split-copy").disabled = !r;
+  if (!r) { $("split-result").replaceChildren("お会計と人数を入れてください"); return; }
+  const lines = [el("p", {}, "1人 ", el("strong", { textContent: yen(r.up) }), r.extra ? `（${yen(r.extra)}多く集まります）` : "")];
+  if (people > 1 && r.extra && r.down > 0) lines.push(el("p", { className: "hint", textContent: `または 1人 ${yen(r.down)}、幹事が ${yen(r.organizer)}` }));
+  $("split-result").replaceChildren(...lines);
+}
+
+async function copySplit() {
+  const { total, people, unit } = splitInputs();
+  const r = splitBill(total, people, unit);
+  if (!r) return;
+  const text = [`【${splitPoll?.title ?? "割り勘"}】`, `お会計 ${yen(total)}・${people}人`, `1人 ${yen(r.up)}`].join("\n");
+  try { await navigator.clipboard.writeText(text); toast("割り勘の結果をコピーしました"); } catch { toast(text); }
 }
 
 // ---- 日程調整（○△×） ----
@@ -1066,6 +1170,13 @@ $("share-form").addEventListener("submit", createPoll);
 $("add-date").addEventListener("click", () => addDateInput());
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
+$("comment-form").addEventListener("submit", sendComment);
+$("to-comments").addEventListener("click", () => {
+  $("comments").scrollIntoView({ behavior: "smooth", block: "end" });
+  $("comment-text").focus({ preventScroll: true });
+});
+for (const id of ["split-total", "split-people", "split-unit"]) $(id).addEventListener("input", renderSplit);
+$("split-copy").addEventListener("click", copySplit);
 $("open-mylist").addEventListener("click", openMylist);
 $("mylist-close").addEventListener("click", () => $("mylist").close());
 $("mylist").addEventListener("click", (e) => { if (e.target === $("mylist")) $("mylist").close(); });
