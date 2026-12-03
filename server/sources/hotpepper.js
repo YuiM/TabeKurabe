@@ -18,6 +18,14 @@ export const FILTERS = {
   english: "英語メニュー",
 };
 
+// ジャンル（ホットペッパーのジャンルマスタ。https://webservice.recruit.co.jp/hotpepper/genre/v1/ と同じ）
+export const GENRES = {
+  G001: "居酒屋", G002: "ダイニングバー・バル", G003: "創作料理", G004: "和食", G005: "洋食",
+  G006: "イタリアン・フレンチ", G007: "中華", G008: "焼肉・ホルモン", G017: "韓国料理",
+  G009: "アジア・エスニック料理", G010: "各国料理", G011: "カラオケ・パーティ", G012: "バー・カクテル",
+  G013: "ラーメン", G016: "お好み焼き・もんじゃ", G014: "カフェ・スイーツ", G015: "その他グルメ",
+};
+
 // 予算コード → その区分の上限（円）。https://webservice.recruit.co.jp/doc/hotpepper/reference.html#a3
 export const BUDGET_MAX = {
   B009: 500, B010: 1000, B011: 1500, B001: 2000, B002: 3000, B003: 4000, B008: 5000,
@@ -37,7 +45,7 @@ export function rangeCode(radius) {
 export const PAGE_SIZE = 100; // API の1回の上限
 
 // 戻り値：{ items: 店の一覧, total: 条件に合う全件数 }
-export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], area = null, page = 1, party = null }, { apiKey, fetch = globalThis.fetch } = {}) {
+export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filters = [], ids = [], area = null, page = 1, party = null, genre = null }, { apiKey, fetch = globalThis.fetch } = {}) {
   const params = new URLSearchParams({ key: apiKey, format: "json", count: String(PAGE_SIZE) });
   if (ids.length) {
     params.set("id", ids.join(","));
@@ -51,6 +59,7 @@ export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filter
       params.set("range", rangeCode(radius));
     }
     for (const f of filters) params.set(f, "1");
+    if (genre) params.set("genre", genre);
     if (party) params.set("party_capacity", String(party)); // 宴会の収容人数が party 人以上の店
   }
   const res = await fetch(`${ENDPOINT}?${params}`, { signal: AbortSignal.timeout(8000) });
@@ -79,6 +88,7 @@ function toEntry(s) {
     lat: Number(s.lat),
     lng: Number(s.lng),
     genre: s.genre?.name ?? null,
+    genreCode: s.genre?.code ?? null,
     photo: s.photo?.pc?.l ?? null,
     hotpepper: {
       url: s.urls?.pc ?? null,

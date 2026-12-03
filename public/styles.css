@@ -66,6 +66,8 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 /* ---- 結果の見出し ---- */
 .notice { margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--later-bg); color: var(--text); font-size: .9rem; }
 .notice .chip { margin-left: 8px; }
+.anchor { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: .9rem; font-weight: 600; }
+.anchor[hidden] { display: none; }
 .result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
 .summary { color: var(--muted); font-size: .9rem; margin: 0; font-weight: 600; }
 .view-toggle { display: inline-flex; padding: 3px; gap: 2px; background: var(--soft); border-radius: 999px; }

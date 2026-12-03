@@ -67,6 +67,23 @@ test("条件で絞り込むとホットペッパーに条件が渡り、条件�
   assert.equal((await fetch(`${app.base}/api/search?keyword=a&filters=evil`)).status, 400);
 });
 
+test("ジャンルで絞る：ジャンルが分かるホットペッパーの店だけ返し、ジャンル一覧を health で返す", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const health = await (await fetch(`${app.base}/api/health`)).json();
+  assert.equal(health.genres.G001, "居酒屋");
+  const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("渋谷")}&genre=G001`)).json();
+  assert.deepEqual(body.results.map((r) => r.name).sort(), ["居酒屋 ためし", "炭火焼鳥 とりくら"]);
+  assert.ok(body.results.every((r) => r.genreCode === "G001"));
+  // 近くの似たお店：店の位置を中心に、同じジャンルで探せる
+  const near = await (await fetch(`${app.base}/api/search?lat=35.6605&lng=139.7025&radius=500&genre=G006`)).json();
+  assert.deepEqual(near.results.map((r) => r.name), ["トラットリア サンプル"]);
+  assert.ok(near.results[0].distance > 0);
+  for (const bad of ["G999", "g001", "G001,G002", "__proto__", "toString"]) {
+    assert.equal((await fetch(`${app.base}/api/search?keyword=a&genre=${encodeURIComponent(bad)}`)).status, 400, bad);
+  }
+});
+
 test("共有リンク：ids 指定で、その店だけを指定順に返す", async (t) => {
   const app = await start({});
   t.after(app.close);
@@ -88,10 +105,12 @@ test("実 API：条件と ids がホットペッパーのパラメータにな�
   };
   const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
   t.after(app.close);
-  await fetch(`${app.base}/api/search?keyword=ramen&filters=lunch,card`);
-  await fetch(`${app.base}/api/search?ids=J000000001,J000000002`);
+  await fetch(`${app.base}/api/search?keyword=ramen&filters=lunch,card&genre=G013`);
+  await fetch(`${app.base}/api/search?ids=J000000001,J000000002&genre=G013`);
   assert.equal(urls[0].searchParams.get("lunch"), "1");
   assert.equal(urls[0].searchParams.get("card"), "1");
+  assert.equal(urls[0].searchParams.get("genre"), "G013");
+  assert.equal(urls[1].searchParams.get("genre"), null); // 共有リンクの店はジャンルで外さない
   assert.equal(urls[1].searchParams.get("id"), "J000000001,J000000002");
   assert.equal(urls[1].searchParams.get("keyword"), null);
 });
