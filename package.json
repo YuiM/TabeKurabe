@@ -1,7 +1,7 @@
 {
   "name": "tabekurabe",
   "version": "0.1.0",
-  "description": "食べくらべ：ホットペッパー・Google の店舗情報をまとめ、食べログ・一休へもすぐ飛べるグルメ検索アプリ",
+  "description": "食べくらべ：ホットペッパーの店舗情報で探して比べ、食べログ・一休へもすぐ飛べる、飲み会の店選びアプリ",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.13" },

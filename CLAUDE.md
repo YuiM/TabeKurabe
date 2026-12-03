@@ -1,0 +1,37 @@
+# 食べくらべ（TabeKurabe）
+
+飲み会の店選びのためのグルメ検索アプリ。ホットペッパーの店舗情報で検索・比較し、食べログ・一休へはリンクで飛ぶ。
+比較表・投票（日程調整・候補の追加・ひとこと・決定）・割り勘・マイリストがある。
+
+## 構成
+
+- Node 22.13 以上、**依存パッケージはゼロ**（node:sqlite・node:test・素の http サーバー）。npm パッケージを足さない
+- `server/`：`index.js`（起動）→ `app.js`（ルーティング・CSP・CSRF・回数制限）、`polls.js`（投票）、`areas.js`（地名 → エリア）、`merge.js`（同じ店をまとめる）、`sources/`（ホットペッパー・外部リンク）、`demo.js`（API キーなしのデモデータ）
+- `public/`：素の JS（`app.js`）・CSS・Service Worker（`sw.js`）。Leaflet は `public/vendor/` に版を固定して同梱
+- `docs/openapi.yaml`：API 仕様（ZAP の能動スキャンにも使う）。`docs/security-testing.md`：検査と対策の一覧
+
+## 守ること
+
+- **データの出どころ**：データを取る API はホットペッパーだけ。食べログ・一休は利用規約でスクレイピング禁止のため**リンクだけ**。Google Places はコード上は任意（`GOOGLE_PLACES_API_KEY`）で残っているが、有料なので使わない（キーを設定しない、Google が前提の機能を足さない）
+- **秘密情報**：API キーは `.env`（git 管理外）にだけ置く。表示・ログ出力・コミットをしない
+- **XSS**：画面は `el()` と `textContent` で組み立てる。innerHTML・insertAdjacentHTML・HTML 文字列は使わない。CSP に `unsafe-inline` を足さない
+- **SQL**：必ずプレースホルダ。文字列で組み立てない
+- **外部 API**：fetch には必ず `AbortSignal.timeout()` を付ける。失敗した結果はキャッシュしない
+- **入力**：サーバーで形・長さを検証する。書き込み API は JSON のみ・Origin を確認
+- **フロントを変えたら** `public/sw.js` の `VERSION` を1つ上げる（古いキャッシュが残るため）
+- **API を変えたら** `docs/openapi.yaml` も直す。ZAP が成功させられる例（`example`、配列は `items` 側）を書く
+- **iPhone の Safari**：入力欄の文字は 16px 以上（未満だと選んだときに画面が拡大する）
+
+## 進め方
+
+- 説明・コミットメッセージ・PR は日本語で書く
+- 1つの機能のまとまりごとにブランチ → PR。手順は `feature-cycle` スキル、コミット前の確認は `release-check` スキル、iPhone での確認は `ios-check` スキル
+- **マージはユーザーに頼まれたときだけ**（マージコミット、件名は「PR のタイトル (#番号)」）。自動マージは使わない
+- 公開（デプロイ・ホスティング）はまだしない。こちらから提案もしない
+
+## コマンド
+
+```bash
+npm start          # http://localhost:3100（.env に HOTPEPPER_API_KEY がなければデモデータ）
+npm test           # node:test
+```
