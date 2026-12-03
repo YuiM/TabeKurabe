@@ -117,20 +117,34 @@ jobs:
       - name: Prepare scan spec (real poll ID)
         # 投票の API を深く検査できるよう、実在する投票を作って仕様書の例に入れる。
         # 仕様書はファイルのまま ZAP に渡す（URL で渡すと配信用サーバーまで検査対象になるため）
+        # 日程の候補（1週間後）も入れて、日程の回答 API も保存処理まで検査できるようにする
         run: |
-          poll=$(curl -fs -H 'Content-Type: application/json' -d '{"title":"scan","ids":["demo-hp-0","demo-hp-1"]}' http://localhost:3100/api/polls | jq -r .id)
+          date1=$(TZ=Asia/Tokyo date -d "+7 days" +%Y-%m-%dT19:00)
+          poll=$(curl -fs -H 'Content-Type: application/json' \
+            -d "{\"title\":\"scan\",\"ids\":[\"demo-hp-0\",\"demo-hp-1\"],\"voter\":\"0123456789abcdef0123456789abcdef\",\"dates\":[\"$date1\"]}" \
+            http://localhost:3100/api/polls | jq -r .id)
           mkdir -p scan-specs
-          sed "s/POLL_ID/$poll/g" docs/openapi.yaml > scan-specs/openapi.yaml
+          sed -e "s/POLL_ID/$poll/g" -e "s/DATE_1/$date1/g" docs/openapi.yaml > scan-specs/openapi.yaml
       - name: ZAP API scan
         uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
         with:
           target: scan-specs/openapi.yaml
           format: openapi
           rules_file_name: .zap/rules.tsv
-          cmd_options: -a -I -z "-config connection.timeoutInSecs=15"
+          # threadPerHost=1：検査を1つずつ順に実行する。並列だと、SQL インジェクションの検査が2回送る間に
+          # 別の検査が同じ投票を書き換え、応答の違いを「SQL で結果が変わった」と誤判定するため（40018 の誤検知）
+          cmd_options: -a -I -z "-config connection.timeoutInSecs=15 -config scanner.threadPerHost=1"
           allow_issue_writing: false
           fail_action: true
           artifact_name: zap-api-report
+      - name: Check scan depth (writes really succeeded)
+        # 入力チェックで全部はじかれていると、保存処理が検査されていない。成功した書き込みが十分あるか確かめる
+        if: always()
+        run: |
+          answers=$(docker logs app 2>&1 | grep -c "availability status=200" || true)
+          votes=$(docker logs app 2>&1 | grep -c "vote status=200" || true)
+          echo "successful answers: $answers, votes: $votes"
+          test "$answers" -gt 50 && test "$votes" -gt 50
       - name: No server errors during the scan
         if: always()
         run: |

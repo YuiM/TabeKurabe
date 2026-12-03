@@ -29,5 +29,16 @@ export function openDb(file = ":memory:") {
   const cols = new Set(db.prepare("PRAGMA table_info(polls)").all().map((c) => c.name));
   if (!cols.has("owner")) db.exec("ALTER TABLE polls ADD COLUMN owner TEXT");
   if (!cols.has("decided_shop")) db.exec("ALTER TABLE polls ADD COLUMN decided_shop TEXT");
+  // 日程調整：日程の候補（JSON の配列）と、決定した日程
+  if (!cols.has("dates")) db.exec("ALTER TABLE polls ADD COLUMN dates TEXT");
+  if (!cols.has("decided_date")) db.exec("ALTER TABLE polls ADD COLUMN decided_date TEXT");
+  db.exec(`CREATE TABLE IF NOT EXISTS availability (
+    poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    voter      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    answers    TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (poll_id, voter)
+  )`);
   return db;
 }

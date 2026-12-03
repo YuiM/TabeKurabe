@@ -240,3 +240,37 @@ a.route { color: var(--open); }
 .chip.danger { color: var(--hp); margin-right: auto; }
 .chip.danger[hidden] { display: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- 日程調整 ---- */
+.date-options { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; margin: 14px 0 0; }
+.date-options legend { font-weight: 700; font-size: .9rem; padding: 0 4px; }
+.date-options .hint { margin: 0 0 8px; }
+.date-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.date-row input { flex: 1; min-width: 0; font: inherit; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.schedule { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.schedule[hidden] { display: none; }
+.schedule h3 { margin: 0 0 6px; font-size: .95rem; }
+.schedule table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+.schedule th, .schedule td { padding: 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.schedule th { white-space: nowrap; font-weight: 700; }
+.schedule .counts { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.schedule tr.lead { background: var(--accent-soft); }
+.schedule tr.chosen { background: color-mix(in srgb, var(--open) 14%, transparent); }
+.schedule .best { display: block; font-size: .7rem; color: var(--accent); font-weight: 700; }
+.marks { display: inline-flex; gap: 4px; }
+.mark { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--card); font-weight: 800; font-size: 1rem; }
+.mark[aria-pressed=true].yes { background: var(--open); border-color: var(--open); color: #fff; }
+.mark[aria-pressed=true].maybe { background: var(--later-bg); border-color: var(--later-ink); color: var(--later-ink); }
+.mark[aria-pressed=true].no { background: var(--soft); border-color: var(--muted); color: var(--text); }
+.mark:disabled { cursor: default; opacity: .7; }
+.decided { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tags .more-tags { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+.date-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.date-item { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
+.date-item.lead { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.date-item.chosen { background: color-mix(in srgb, var(--open) 14%, transparent); border-color: var(--open); }
+.date-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.date-head .counts { margin-left: auto; }
+.date-head .best { display: inline; }
+.date-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.date-item .voters { margin: 0; }

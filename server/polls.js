@@ -8,6 +8,24 @@ export const MAX_VOTERS = 50;
 const DAY = 24 * 60 * 60 * 1000;
 const POLL_ID = /^[A-Za-z0-9_-]{16}$/;
 const VOTER = /^[a-f0-9]{32}$/;
+export const MAX_DATES = 5;
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const ANSWERS = new Set(["yes", "maybe", "no"]);
+
+// 日程の候補：「2026-12-18T19:00」形式。実在する日時で、重複なし、最大5つ、古い順に並べる
+export function cleanDates(input, now = Date.now()) {
+  if (input == null) return [];
+  if (!Array.isArray(input) || input.length > MAX_DATES) throw new HttpError(400, `日程は${MAX_DATES}つまで指定できます`);
+  const dates = [...new Set(input)];
+  for (const d of dates) {
+    const t = typeof d === "string" && DATE_TIME.test(d) ? Date.parse(`${d}:00+09:00`) : NaN;
+    // 存在しない日付（2月30日など）は Date が繰り上げるので、往復して一致するか確かめる
+    const back = Number.isNaN(t) ? "" : new Date(t + 9 * 3600000).toISOString().slice(0, 16);
+    if (back !== d) throw new HttpError(400, "日程の形式が正しくありません");
+    if (t < now - 86400000 || t > now + 366 * 86400000) throw new HttpError(400, "日程は今日から1年以内で指定してください");
+  }
+  return dates.sort();
+}
 
 // 制御文字を除いて前後の空白を取り、長さを制限する
 export function cleanText(v, max) {
@@ -19,10 +37,37 @@ export function cleanText(v, max) {
 const hashVoter = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
 export function createPollStore(db, { clock = () => Date.now() } = {}) {
+  // 日程ごとの○△×の数と名前。いちばん都合がよい日（○が多い → △が多い）に best を付ける
+  function schedule(row, me) {
+    const dates = JSON.parse(row.dates ?? "[]");
+    if (!dates.length) return { dates: [], schedule: [], myAnswers: {}, decidedDate: null };
+    const rows = stmt.answers.all(row.id).map((r) => ({ ...r, answers: JSON.parse(r.answers) }));
+    const list = dates.map((date) => {
+      const by = (a) => rows.filter((r) => r.answers[date] === a).map((r) => r.name);
+      return { date, yes: by("yes"), maybe: by("maybe"), no: by("no") };
+    });
+    const score = (d) => d.yes.length * 2 + d.maybe.length;
+    const top = Math.max(...list.map(score));
+    for (const d of list) d.best = top > 0 && score(d) === top;
+    return {
+      dates,
+      schedule: list,
+      answerers: rows.length,
+      myAnswers: rows.find((r) => r.voter === me)?.answers ?? {},
+      decidedDate: row.decided_date ?? null,
+    };
+  }
+
   const stmt = {
-    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner) VALUES (?, ?, ?, ?, ?)"),
-    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop FROM polls WHERE id = ? AND created_at >= ?"),
+    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner, dates) VALUES (?, ?, ?, ?, ?, ?)"),
+    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date FROM polls WHERE id = ? AND created_at >= ?"),
     decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
+    decideDate: db.prepare("UPDATE polls SET decided_date = ? WHERE id = ?"),
+    answers: db.prepare("SELECT voter, name, answers FROM availability WHERE poll_id = ? ORDER BY updated_at"),
+    countAnswerers: db.prepare("SELECT COUNT(*) AS n FROM availability WHERE poll_id = ?"),
+    hasAnswerer: db.prepare("SELECT 1 FROM availability WHERE poll_id = ? AND voter = ?"),
+    upsertAnswer: db.prepare(`INSERT INTO availability (poll_id, voter, name, answers, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (poll_id, voter) DO UPDATE SET name = excluded.name, answers = excluded.answers, updated_at = excluded.updated_at`),
     votes: db.prepare("SELECT voter, name, shop_id FROM votes WHERE poll_id = ? ORDER BY updated_at"),
     countVoters: db.prepare("SELECT COUNT(*) AS n FROM votes WHERE poll_id = ?"),
     hasVoter: db.prepare("SELECT 1 FROM votes WHERE poll_id = ? AND voter = ?"),
@@ -55,9 +100,10 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const title = cleanText(input?.title, 40) || "お店の候補";
       // 作った人（幹事）だけが決定できるよう、端末のトークンをハッシュで覚える（なくても作れる）
       const owner = typeof input?.voter === "string" && VOTER.test(input.voter) ? hashVoter(input.voter) : null;
+      const dates = cleanDates(input?.dates, clock());
       stmt.purge.run(cutoff());
       const id = crypto.randomBytes(12).toString("base64url");
-      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner);
+      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner, dates.length ? JSON.stringify(dates) : null);
       return { id };
     },
 
@@ -78,18 +124,57 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,
         isOwner: Boolean(me && row.owner && me === row.owner),
         decided: row.decided_shop ?? null,
+        ...schedule(row, me),
       };
     },
 
-    // 幹事が店を決める（shopId が null なら決定を取り消す）。決定後は投票できない
+    // 幹事が店・日程を決める（null なら決定を取り消す）。店と日程は別々に決められる。決定後はその投票を締め切る
     decide(id, input) {
       const row = find(id);
       if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
       const me = requireVoter(input?.voter);
       if (!row.owner || me !== row.owner) throw new HttpError(403, "決定できるのは投票を作った人だけです");
-      const shopId = input?.shopId ?? null;
-      if (shopId !== null && !JSON.parse(row.shop_ids).includes(shopId)) throw new HttpError(400, "この投票にない店です");
-      stmt.decide.run(shopId, row.id);
+      const hasShop = Object.hasOwn(input, "shopId"), hasDate = Object.hasOwn(input, "date");
+      if (!hasShop && !hasDate) throw new HttpError(400, "shopId か date を指定してください");
+      // 先に両方を確かめてから、まとめて書き込む（片方だけ決まってエラーを返すことがないように）
+      const shopId = hasShop ? input.shopId ?? null : undefined;
+      const date = hasDate ? input.date ?? null : undefined;
+      if (shopId != null && !JSON.parse(row.shop_ids).includes(shopId)) throw new HttpError(400, "この投票にない店です");
+      if (date != null && !JSON.parse(row.dates ?? "[]").includes(date)) throw new HttpError(400, "この投票にない日程です");
+      db.exec("BEGIN");
+      try {
+        if (hasShop) stmt.decide.run(shopId, row.id);
+        if (hasDate) stmt.decideDate.run(date, row.id);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+
+    // 日程の都合（○△×）を答える。日程が決まったら締め切る
+    answer(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const dates = JSON.parse(row.dates ?? "[]");
+      if (!dates.length) throw new HttpError(400, "この投票には日程がありません");
+      if (row.decided_date) throw new HttpError(409, "日程は決定済みです");
+      const voter = requireVoter(input?.voter);
+      const name = cleanText(input?.name, 20);
+      if (!name) throw new HttpError(400, "名前を入れてください（20文字まで）");
+      const answers = input?.answers;
+      if (!answers || typeof answers !== "object" || Array.isArray(answers)) throw new HttpError(400, "answers が不正です");
+      // 候補にない日付は無視する（古い画面から送られても困らないように）。○△×以外の値はエラー
+      const clean = {};
+      for (const [d, a] of Object.entries(answers)) {
+        if (!dates.includes(d)) continue;
+        if (!ANSWERS.has(a)) throw new HttpError(400, "answers が不正です");
+        clean[d] = a;
+      }
+      if (!Object.keys(clean).length) throw new HttpError(400, "候補の日程について答えてください");
+      const isNew = !stmt.hasAnswerer.get(row.id, voter);
+      if (isNew && stmt.countAnswerers.get(row.id).n >= MAX_VOTERS) throw new HttpError(409, `答えられるのは${MAX_VOTERS}人までです`);
+      stmt.upsertAnswer.run(row.id, voter, name, JSON.stringify(clean), stamp());
     },
 
     vote(id, input) {

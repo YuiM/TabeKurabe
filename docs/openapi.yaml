@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 食べくらべ API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     グルメ検索と、共有した候補への投票の API。
     書き込み系（POST/PUT/DELETE）は同一オリジンからのみ受け付け、IP ごとに回数制限がある。
@@ -55,6 +55,7 @@ paths:
                 title: { type: string, maxLength: 40, example: 金曜の飲み会 }
                 ids: { type: array, maxItems: 6, items: { type: string }, example: [demo-hp-0, demo-hp-1] }
                 voter: { type: string, description: 作った人（幹事）の端末トークン, example: 0123456789abcdef0123456789abcdef }
+                dates: { type: array, maxItems: 5, description: 日程の候補（日本時間）, items: { type: string, example: "2026-12-18T19:00" } }
       responses:
         "201": { description: 作成した投票の ID }
         "400": { description: 入力エラー }
@@ -69,7 +70,7 @@ paths:
         "404": { description: 見つからない・期限切れ }
   /api/polls/{id}/decision:
     put:
-      summary: 幹事（投票を作った人）が店を決める。shopId が null なら決定を取り消す。決定後は投票できない
+      summary: 幹事（投票を作った人）が店・日程を決める（どちらか、または両方）。null なら決定を取り消す。決定後はその投票・回答を締め切る
       parameters:
         - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
       requestBody:
@@ -80,11 +81,37 @@ paths:
               type: object
               required: [voter]
               properties:
-                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                # スキャンでは幹事以外のトークンにする（決定が成功すると投票・回答が締め切られ、以降の検査が浅くなるため。
+                # 決定が成功する場合は単体テストで確認している）
+                voter: { type: string, example: fedcba9876543210fedcba9876543210 }
                 shopId: { type: string, nullable: true, example: demo-hp-0 }
+                date: { type: string, nullable: true, example: "DATE_1" }
       responses:
         "200": { description: 決定後の集計 }
         "403": { description: 作った人ではない }
+  /api/polls/{id}/availability:
+    put:
+      summary: 日程の都合（○△×）を答える
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter, name, answers]
+              properties:
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                name: { type: string, maxLength: 20, example: たろう }
+                # キーは日程の候補（日本時間）。スキャンでは DATE_1 を実在する投票の日程に置き換える
+                answers:
+                  type: object
+                  properties:
+                    "DATE_1": { type: string, enum: ["yes", "maybe", "no"], example: "yes" }
+      responses:
+        "200": { description: 回答後の集計 }
+        "409": { description: 日程は決定済み }
   /api/polls/{id}/vote:
     put:
       summary: 投票する・変更する

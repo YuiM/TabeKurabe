@@ -183,3 +183,79 @@ test("DB：列を追加する前に作られた DB もそのまま使える", as
   db.close();
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
+
+test("日程調整：候補の日時を作り、○△×を答え、いちばん都合がよい日が分かる", async (t) => {
+  const now = Date.parse("2026-12-02T12:00:00+09:00");
+  const app = await start({ clock: () => now });
+  t.after(app.close);
+  const OWNER = "c".repeat(32);
+  const dates = ["2026-12-19T19:00", "2026-12-18T19:00", "2026-12-18T19:00"];
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { title: "忘年会", ids: ["demo-hp-0", "demo-hp-1"], voter: OWNER, dates }))).json();
+  const answer = (voter, name, answers) => fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter, name, answers }));
+  assert.equal((await answer(VOTER_A, "たろう", { "2026-12-18T19:00": "yes", "2026-12-19T19:00": "maybe" })).status, 200);
+  const r = await answer(VOTER_B, "はなこ", { "2026-12-18T19:00": "no", "2026-12-19T19:00": "yes" });
+  const poll = await r.json();
+  assert.deepEqual(poll.dates, ["2026-12-18T19:00", "2026-12-19T19:00"], "重複を除いて古い順");
+  assert.deepEqual(poll.schedule.map((d) => [d.date, d.yes, d.maybe, d.no, d.best]), [
+    ["2026-12-18T19:00", ["たろう"], [], ["はなこ"], false],
+    ["2026-12-19T19:00", ["はなこ"], ["たろう"], [], true],
+  ]);
+  assert.deepEqual(poll.myAnswers, { "2026-12-18T19:00": "no", "2026-12-19T19:00": "yes" });
+  // 不正な回答
+  assert.equal((await answer(VOTER_A, "たろう", { "2026-12-20T19:00": "yes" })).status, 400, "候補の日程への回答がない");
+  const extra = await (await answer(VOTER_A, "たろう", { "2026-12-18T19:00": "yes", "2026-12-19T19:00": "maybe", "2026-12-20T19:00": "yes" })).json();
+  assert.deepEqual(extra.myAnswers, { "2026-12-18T19:00": "yes", "2026-12-19T19:00": "maybe" }, "候補にない日は無視");
+  assert.equal((await answer(VOTER_A, "たろう", { "2026-12-18T19:00": "ok" })).status, 400, "○△×以外");
+  assert.equal((await answer(VOTER_A, " ", { "2026-12-18T19:00": "yes" })).status, 400, "名前なし");
+
+  // 店と日程は別々に決められる。日程が決まったら回答は締め切り
+  const decide = (body) => fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: OWNER, ...body }));
+  assert.equal((await decide({ date: "2026-12-20T19:00" })).status, 400);
+  // 店は正しく日程が不正なとき、店だけ決まってしまわない（ZAP のスキャンで見つかった不具合）
+  assert.equal((await decide({ shopId: "demo-hp-1", date: "2026-12-20T19:00" })).status, 400);
+  const notYet = await (await fetch(`${app.base}/api/polls/${id}`)).json();
+  assert.equal(notYet.decided, null, "エラーのときは何も決まらない");
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, date: "2026-12-19T19:00" }))).status, 403);
+  let decided = await (await decide({ date: "2026-12-19T19:00" })).json();
+  assert.equal(decided.decidedDate, "2026-12-19T19:00");
+  assert.equal(decided.decided, null, "店はまだ決まっていない");
+  assert.equal((await answer(VOTER_A, "たろう", { "2026-12-18T19:00": "yes" })).status, 409);
+  decided = await (await decide({ shopId: "demo-hp-1" })).json();
+  assert.equal(decided.decided, "demo-hp-1");
+  assert.equal(decided.decidedDate, "2026-12-19T19:00", "店を決めても日程はそのまま");
+  assert.equal((await decide({})).status, 400);
+});
+
+test("日程調整：不正な日程・日程のない投票", async (t) => {
+  const now = Date.parse("2026-12-02T12:00:00+09:00");
+  const app = await start({ clock: () => now });
+  t.after(app.close);
+  const create = (dates) => fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0"], dates })).then((r) => r.status);
+  assert.equal(await create(["2026-02-30T19:00"]), 400, "存在しない日付");
+  assert.equal(await create(["2026-12-18 19:00"]), 400, "形式違い");
+  assert.equal(await create(["2028-01-01T19:00"]), 400, "1年より先");
+  assert.equal(await create(["2026-11-01T19:00"]), 400, "過去");
+  assert.equal(await create(Array.from({ length: 6 }, (_, i) => `2026-12-${10 + i}T19:00`)), 400, "6つ以上");
+  assert.equal(await create("2026-12-18T19:00"), 400, "配列でない");
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0"] }))).json();
+  const poll = await (await fetch(`${app.base}/api/polls/${id}`)).json();
+  assert.deepEqual(poll.dates, []);
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter: VOTER_A, name: "a", answers: {} }))).status, 400);
+});
+
+test("投票の名前に SQL の文に見える値を入れても、文字としてそのまま保存される（ZAP 40018 の確認）", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"] }))).json();
+  const payloads = ["ZAP AND 1=1", "ZAP AND 1=2", "' OR '1'='1", "x'); DROP TABLE votes;--", "1 UNION SELECT"];
+  for (const name of payloads) {
+    const r = await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_A, name, shopId: "demo-hp-0" }));
+    assert.equal(r.status, 200, name);
+    const poll = await r.json();
+    assert.deepEqual(poll.voters.map((v) => v.name), [name.slice(0, 20)], "名前は文字としてそのまま（20文字まで）");
+    assert.deepEqual(poll.tally, { "demo-hp-0": 1 }, "1人1票のまま（条件で件数が変わらない）");
+  }
+  // 表が消えていない
+  const after = await (await fetch(`${app.base}/api/polls/${id}`)).json();
+  assert.equal(after.voters.length, 1);
+});

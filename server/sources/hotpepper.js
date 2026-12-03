@@ -10,6 +10,12 @@ export const FILTERS = {
   card: "カードOK",
   lunch: "ランチ",
   midnight: "23時以降も営業",
+  charter: "貸切OK",
+  free_food: "食べ放題",
+  tatami: "座敷",
+  horigotatsu: "掘りごたつ",
+  child: "子連れOK",
+  english: "英語メニュー",
 };
 
 // 予算コード → その区分の上限（円）。https://webservice.recruit.co.jp/doc/hotpepper/reference.html#a3
@@ -59,7 +65,7 @@ export async function searchHotpepper({ keyword, lat, lng, radius = 1000, filter
 // 「あり ：〜」「なし」「未確認」のような値を true / false / null に
 export function yesNo(v) {
   if (!v) return null;
-  if (/^(なし|不可|利用不可|営業していない|禁煙席なし|お子様連れお断り)/.test(v)) return false;
+  if (/^(なし|不可|利用不可|営業していない|禁煙席なし|お子様連れ(お断り|不可)|貸切不可)/.test(v)) return false;
   if (/^(未確認|-)/.test(v)) return null;
   return true;
 }
@@ -92,7 +98,14 @@ function toEntry(s) {
         card: yesNo(s.card),
         lunch: yesNo(s.lunch),
         midnight: yesNo(s.midnight),
+        charter: yesNo(s.charter),
+        free_food: yesNo(s.free_food),
+        tatami: yesNo(s.tatami),
+        horigotatsu: yesNo(s.horigotatsu),
+        child: yesNo(s.child),
+        english: yesNo(s.english),
       },
+      coupon: s.coupon_urls?.sp || null,
       nonSmoking: s.non_smoking || null,
     },
   };

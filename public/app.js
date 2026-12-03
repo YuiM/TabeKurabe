@@ -192,8 +192,7 @@ function card(shop) {
       el("h2", { textContent: shop.name }),
       el("p", { className: "facts" }, facts),
       el("p", { className: "meta", textContent: [shop.genre, where].filter(Boolean).join("・") }),
-      hp?.features && el("ul", { className: "tags", ariaLabel: "特徴" },
-        Object.entries(hp.features).filter(([, v]) => v).map(([k]) => el("li", { textContent: filterLabels[k] ?? k }))),
+      hp?.features && featureTags(hp.features),
       hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
     ),
     el("div", { className: "actions" }, el("div", { className: "row" }, pickButton(shop), saveButton(shop)), el("nav", { className: "sites", ariaLabel: `${shop.name}をほかのサイトで見る` }, siteLinks(shop))),
@@ -214,6 +213,16 @@ const directionsLink = (shop) => {
   const href = directionsUrl(shop);
   return href && el("a", { className: "route", href, target: "_blank", rel: "noopener noreferrer", textContent: "道順", title: "この店までの徒歩ルートを地図アプリで開きます" });
 };
+
+// 特徴のタグ。絞り込みに使っている条件を先に、多いときは5個まで出して残りは件数にする
+function featureTags(features) {
+  const on = Object.entries(features).filter(([, v]) => v).map(([k]) => k)
+    .sort((a, b) => Number(!activeFilters.has(a)) - Number(!activeFilters.has(b)));
+  const shown = on.slice(0, 5);
+  return el("ul", { className: "tags", ariaLabel: "特徴" },
+    shown.map((k) => el("li", { textContent: filterLabels[k] ?? k })),
+    on.length > 5 && el("li", { className: "more-tags", textContent: `+${on.length - 5}`, title: on.slice(5).map((k) => filterLabels[k] ?? k).join("・") }));
+}
 
 function siteLinks(shop) {
   const link = (cls, label, href, isData) => href && el("a", {
@@ -276,6 +285,12 @@ const ROWS = [
   ["カード", (s) => yn(s.hotpepper?.features?.card)],
   ["23時以降", (s) => yn(s.hotpepper?.features?.midnight)],
   ["ランチ", (s) => yn(s.hotpepper?.features?.lunch)],
+  ["貸切", (s) => yn(s.hotpepper?.features?.charter)],
+  ["食べ放題", (s) => yn(s.hotpepper?.features?.free_food)],
+  ["座敷", (s) => yn(s.hotpepper?.features?.tatami)],
+  ["掘りごたつ", (s) => yn(s.hotpepper?.features?.horigotatsu)],
+  ["子連れ", (s) => yn(s.hotpepper?.features?.child)],
+  ["英語メニュー", (s) => yn(s.hotpepper?.features?.english)],
 ];
 
 let compareKind = null; // shortlist（自分の候補）/ poll（投票）/ shared（共有リンク）
@@ -300,7 +315,9 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
     .map(([label, get]) => el("tr", {}, el("th", { scope: "row", textContent: label }),
       shops.map((s) => { const v = get(s) || "—"; return el("td", { textContent: v, className: v === "○" ? "yes" : v === "×" ? "no" : "" }); })));
   const links = el("tr", {}, el("th", { scope: "row", textContent: "詳しく見る" }),
-    shops.map((s) => el("td", {}, el("div", { className: "links" }, siteLinks(s)))));
+    shops.map((s) => el("td", {}, el("div", { className: "links" }, siteLinks(s),
+      // クーポンの有無は API から分からないため「確認」とする
+      s.hotpepper?.coupon && el("a", { className: "hotpepper", href: s.hotpepper.coupon, target: "_blank", rel: "noopener noreferrer", textContent: "クーポンを確認" })))));
   const votes = poll && el("tr", { className: "vote-row" }, el("th", { scope: "row", textContent: "投票" }),
     shops.map((s) => {
       const n = poll.tally[s.id] ?? 0;
@@ -351,11 +368,25 @@ const voterToken = (() => {
   return t;
 })();
 
+// 「2026-12-19T19:00」→「12/19(土) 19:00」
+const fmtDate = (d) => new Date(`${d}:00+09:00`).toLocaleString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
+
+function decisionText(poll) {
+  const chosen = poll?.decided && pollShops.find((s) => s.id === poll.decided);
+  const parts = [poll?.decidedDate && fmtDate(poll.decidedDate), chosen && `「${chosen.name}」`].filter(Boolean);
+  return parts.length ? { text: `🎉 ${parts.join("・")}に決まりました`, chosen } : null;
+}
+
 function renderVoter(poll) {
   $("voter").hidden = !poll;
-  const chosen = poll?.decided && pollShops.find((s) => s.id === poll.decided);
-  $("decided").hidden = !chosen;
-  if (chosen) $("decided").textContent = `🎉「${chosen.name}」に決まりました`;
+  const decision = decisionText(poll);
+  $("decided").hidden = !decision;
+  if (decision) {
+    const canCalendar = poll.decidedDate && decision.chosen;
+    $("decided").replaceChildren(...[el("span", { textContent: decision.text }),
+      canCalendar && el("button", { type: "button", className: "chip", textContent: "📅 カレンダーに追加", onclick: () => downloadIcs(poll, decision.chosen) })].filter(Boolean));
+  }
+  renderSchedule(poll);
   if (!poll) return;
   $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(`${poll.title}\nどのお店がいいか投票してください\n${location.href}`)}`;
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
@@ -406,10 +437,103 @@ async function decideShop(poll, shopId, shops) {
 }
 
 function showPollNotice() {
-  const chosen = currentPoll?.decided && pollShops.find((s) => s.id === currentPoll.decided);
+  const decision = decisionText(currentPoll);
   $("notice").hidden = false;
-  $("notice").replaceChildren(chosen ? `🎉「${currentPoll.title}」は「${chosen.name}」に決まりました。` : `「${currentPoll.title}」の投票ページです。`,
-    el("button", { type: "button", className: "chip", textContent: chosen ? "結果を見る" : "投票を開く", onclick: refreshPoll }));
+  $("notice").replaceChildren(decision ? `「${currentPoll.title}」：${decision.text}。` : `「${currentPoll.title}」の投票ページです。`,
+    el("button", { type: "button", className: "chip", textContent: decision ? "結果を見る" : "投票を開く", onclick: refreshPoll }));
+}
+
+// ---- 日程調整（○△×） ----
+const MARKS = { yes: "○", maybe: "△", no: "×" };
+function renderSchedule(poll) {
+  const box = $("schedule");
+  box.hidden = !poll?.dates?.length;
+  if (box.hidden) return;
+  const closed = Boolean(poll.decidedDate);
+  const rows = poll.schedule.map((d) => {
+    const mine = poll.myAnswers[d.date];
+    const choose = Object.entries(MARKS).map(([a, mark]) => {
+      const b = el("button", { type: "button", className: `mark ${a}`, textContent: mark, disabled: closed, ariaLabel: `${fmtDate(d.date)}：${mark}` });
+      b.setAttribute("aria-pressed", String(mine === a));
+      b.addEventListener("click", () => answerDate(poll, d.date, a));
+      return b;
+    });
+    const names = [["○", d.yes], ["△", d.maybe], ["×", d.no]].filter(([, n]) => n.length).map(([m, n]) => `${m} ${n.join("、")}`).join("　");
+    const isChosen = poll.decidedDate === d.date;
+    // スマホでも収まるよう、日程ごとに「日時と件数」「○△×と決定」「名前」の小さなブロックにする
+    return el("li", { className: `date-item${isChosen ? " chosen" : !closed && d.best ? " lead" : ""}` },
+      el("div", { className: "date-head" },
+        el("strong", { textContent: fmtDate(d.date) }),
+        !closed && d.best && el("span", { className: "best", textContent: "いちばん都合がよい" }),
+        isChosen && el("span", { className: "best", textContent: "決定" }),
+        el("span", { className: "counts", textContent: `○${d.yes.length} △${d.maybe.length} ×${d.no.length}` })),
+      el("div", { className: "date-actions" },
+        el("div", { className: "marks", role: "group", ariaLabel: `${fmtDate(d.date)} のあなたの都合` }, choose),
+        poll.isOwner && (isChosen
+          ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideDate(poll, null) })
+          : el("button", { type: "button", className: "decide", textContent: "この日に決定", onclick: () => decideDate(poll, d.date) }))),
+      names && el("small", { className: "voters", textContent: names }),
+    );
+  });
+  box.replaceChildren(
+    el("h3", { textContent: `日程（${poll.answerers ?? 0}人が回答）` }),
+    el("ul", { className: "date-list" }, rows),
+  );
+}
+
+async function answerDate(poll, date, a) {
+  const name = $("voter-name").value.trim();
+  if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
+  storage.set(NAME_KEY, name);
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/availability`, {
+      method: "PUT", body: { voter: voterToken, name, answers: { ...poll.myAnswers, [date]: a } },
+    });
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function decideDate(poll, date) {
+  if (date && !window.confirm(`${fmtDate(date)} に決定しますか？（決定すると日程の回答は締め切られます）`)) return;
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, date } });
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPollNotice();
+    toast(date ? "日程を決定しました" : "日程の決定を取り消しました");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+// 決まった予定をカレンダーに追加するファイル（.ics）を作る（2時間の予定として）
+function icsText(value) {
+  return String(value ?? "").replace(/\\/g, "\\\\").replace(/[,;]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
+}
+function downloadIcs(poll, shop) {
+  const start = new Date(`${poll.decidedDate}:00+09:00`);
+  const end = new Date(start.getTime() + 2 * 3600000);
+  const utc = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TabeKurabe//JA", "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${poll.id}@tabekurabe`,
+    `DTSTAMP:${utc(new Date())}`,
+    `DTSTART:${utc(start)}`,
+    `DTEND:${utc(end)}`,
+    `SUMMARY:${icsText(`${poll.title}（${shop.name}）`)}`,
+    `LOCATION:${icsText([shop.name, shop.address].filter(Boolean).join(" "))}`,
+    `DESCRIPTION:${icsText([shop.hotpepper?.url, location.href].filter(Boolean).join("\n"))}`,
+    shop.lat != null ? `GEO:${shop.lat};${shop.lng}` : null,
+    "END:VEVENT", "END:VCALENDAR",
+  ].filter(Boolean);
+  const url = URL.createObjectURL(new Blob([lines.join("\r\n") + "\r\n"], { type: "text/calendar;charset=utf-8" }));
+  const a = el("a", { href: url, download: "tabekurabe.ics" });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 async function loadPoll(id, { justCreated = false } = {}) {
@@ -439,9 +563,30 @@ async function refreshPoll() {
 }
 
 // ---- 共有（幹事モード）：投票ページを作り、作った人もそのページへ移動する ----
+// 日程の入力欄を1つ足す。前の候補の翌日、なければ次の金曜 19:00 を入れておく
+function addDateInput(value) {
+  const inputs = $("date-inputs").querySelectorAll("input");
+  if (inputs.length >= 5) return toast("日程は5つまでです");
+  if (!value) {
+    const last = inputs[inputs.length - 1]?.value;
+    const base = last ? new Date(`${last}:00+09:00`) : (() => {
+      const d = new Date(Date.now() + 9 * 3600000);
+      d.setUTCDate(d.getUTCDate() + (((5 - d.getUTCDay()) + 7) % 7 || 7));
+      return new Date(`${d.toISOString().slice(0, 10)}T19:00:00+09:00`);
+    })();
+    if (last) base.setTime(base.getTime() + 86400000);
+    value = new Date(base.getTime() + 9 * 3600000).toISOString().slice(0, 16);
+  }
+  const input = el("input", { type: "datetime-local", value, step: 900, ariaLabel: "日程の候補" });
+  const row = el("div", { className: "date-row" }, input,
+    el("button", { type: "button", className: "chip", textContent: "✕", ariaLabel: "この日程を消す", onclick: () => row.remove() }));
+  $("date-inputs").append(row);
+}
+
 function openShareDialog() {
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   if (!ids.length) return toast("投票にできるのはホットペッパーに載っている店だけです");
+  $("date-inputs").replaceChildren();
   $("share-name").value = storage.get("tabekurabe.lastTitle") ?? "";
   $("share-dialog").showModal();
   $("share-name").focus();
@@ -453,7 +598,8 @@ async function createPoll(e) {
   if (!title) return;
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   try {
-    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken } });
+    const dates = [...$("date-inputs").querySelectorAll("input")].map((i) => i.value).filter(Boolean);
+    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken, dates } });
     storage.set("tabekurabe.lastTitle", title);
     $("share-dialog").close();
     if ($("compare").open) $("compare").close();
@@ -783,6 +929,7 @@ $("tray-clear").addEventListener("click", () => { shortlist.clear(); saveShortli
 $("compare-close").addEventListener("click", () => $("compare").close());
 $("compare").addEventListener("click", (e) => { if (e.target === $("compare")) $("compare").close(); });
 $("share-form").addEventListener("submit", createPoll);
+$("add-date").addEventListener("click", () => addDateInput());
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
 $("open-mylist").addEventListener("click", openMylist);

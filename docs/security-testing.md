@@ -40,8 +40,22 @@ docker run --rm --network tkscan -v "$PWD/scan-specs:/zap/wrk:rw" ghcr.io/zaprox
   zap-baseline.py -t http://tkapp:3100/ -c rules.tsv -a -I -r baseline.html
 ```
 
-能動スキャンは、実在する投票を作ってから `docs/openapi.yaml` の `POLL_ID` を置き換え、
+能動スキャンは、日程の候補つきの投票を作ってから `docs/openapi.yaml` の `POLL_ID`・`DATE_1` を置き換え、
 `zap-api-scan.py -t openapi.yaml -f openapi` で実行します（手順は `.github/workflows/security.yml` と同じ）。
+
+### スキャンの深さ（入力チェックではじかれていないか）
+
+ZAP がすべて入力エラーではじかれていると、保存処理は検査されません。CI では、スキャン中に成功した
+書き込み（日程の回答・投票）がそれぞれ50件を超えることを確かめています。気をつける点：
+
+- OpenAPI（YAML）の `enum: [yes, no]` は真偽値として読まれる。文字列は必ず引用符で囲む
+- 決定 API の例は幹事以外のトークンにしている（決定が成功すると投票・回答が締め切られ、以降の検査が浅くなるため）
+- 能動スキャンは `scanner.threadPerHost=1`（1つずつ順に実行）。並列だと、SQL インジェクション（40018）の検査が
+  `name=ZAP AND 1=1` と `ZAP AND 1=2` を送る間に別の検査が同じ投票を書き換え、応答の違いを SQL の結果の違いと
+  誤判定した（PR #4 の CI）。SQL はすべてプレースホルダで、SQL に見える名前がそのまま保存されることを単体テストで確認している
+
+この確認で、決定 API が「店を保存してから日程の不正に気づいて 400 を返す（店だけ決まる）」不具合が見つかり、
+確認をすべて済ませてからトランザクションで書き込むように直した。
 
 ## アプリの対策
 
@@ -55,7 +69,8 @@ docker run --rm --network tkscan -v "$PWD/scan-specs:/zap/wrk:rw" ghcr.io/zaprox
 | 乱用・DoS | IP ごとの回数制限（429 + Retry-After）、本文 4KB、URL 2048 文字、リクエストのタイムアウト、外部 API のタイムアウト | polls.test.js |
 | API 利用回数の浪費 | 同じ検索を5分キャッシュ。回数制限 | polls.test.js |
 | なりすまし投票 | 投票者トークン（端末ごと）はハッシュで保存し、他人のトークンは返さない | polls.test.js |
-| 他人による店の決定 | 決定は投票を作った端末（トークンのハッシュが一致）だけ。それ以外は 403。決定後の投票は 409 | polls.test.js |
+| 他人による店の決定 | 決定は投票を作った端末（トークンのハッシュが一致）だけ。それ以外は 403。決定後の投票・回答は 409 | polls.test.js |
+| 中途半端な決定 | 店と日程の確認をすべて済ませてから、トランザクションでまとめて書き込む | polls.test.js |
 | 表示の偽装 | 名前・タイトルの制御文字と双方向文字（RLO など）を除去、長さ制限 | polls.test.js |
 | 秘密情報の漏えい | API キーは `.env`（git 管理外）とサーバーだけ。ブラウザ・ログに出さない。想定外のエラーは中身を返さない | Semgrep p/secrets・ルール |
 | 通信の盗聴 | HTTPS の裏（TRUST_PROXY=1）では HSTS を送る | polls.test.js |

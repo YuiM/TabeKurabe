@@ -123,7 +123,8 @@
       <a id="line-share" class="chip line" target="_blank" rel="noopener noreferrer">LINEで送る</a>
       <button type="button" id="poll-refresh" class="chip">更新</button>
     </div>
-    <p id="decided" class="decided" role="status" hidden></p>
+    <div id="decided" class="decided" role="status" hidden></div>
+    <section id="schedule" class="schedule" aria-label="日程調整" hidden></section>
     <div class="compare-scroll"><table id="compare-table"></table></div>
   </dialog>
 
@@ -163,6 +164,12 @@
       <h2 id="share-title">投票ページを作る</h2>
       <p class="hint">候補のお店をリンクで送り、みんなに「ここがいい」を投票してもらえます（30日間有効・登録不要）。</p>
       <label>タイトル <input id="share-name" maxlength="40" required placeholder="例：金曜の飲み会" autocomplete="off"></label>
+      <fieldset class="date-options">
+        <legend>日程の候補（任意・5つまで）</legend>
+        <p class="hint">入れておくと、みんなが ○ △ × で都合を答えられます。</p>
+        <div id="date-inputs"></div>
+        <button type="button" id="add-date" class="chip">＋ 日程を追加</button>
+      </fieldset>
       <div class="row end">
         <button type="button" id="share-cancel" class="chip">やめる</button>
         <button type="submit" class="primary">作成する</button>
