@@ -40,5 +40,14 @@ export function openDb(file = ":memory:") {
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (poll_id, voter)
   )`);
+  // ひとこと（参加者ごとに1つ。「辛いのは苦手」「30分遅れます」など）
+  db.exec(`CREATE TABLE IF NOT EXISTS comments (
+    poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    voter      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (poll_id, voter)
+  )`);
   return db;
 }

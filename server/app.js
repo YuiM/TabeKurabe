@@ -201,6 +201,22 @@ export function createApp({
       polls.answer(av[1], input);
       return polls.get(av[1], input.voter);
     }
+    const sh = p.match(/^\/api\/polls\/([^/]+)\/shops$/);
+    if (sh) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.addShops(sh[1], input);
+      return polls.get(sh[1], input.voter);
+    }
+    const cm = p.match(/^\/api\/polls\/([^/]+)\/comment$/);
+    if (cm) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.comment(cm[1], input);
+      return polls.get(cm[1], input.voter);
+    }
     const d = p.match(/^\/api\/polls\/([^/]+)\/decision$/);
     if (d) {
       allow("PUT");

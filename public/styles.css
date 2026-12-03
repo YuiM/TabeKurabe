@@ -282,3 +282,22 @@ a.route { color: var(--open); }
 .compare td.best::before { content: "👍 "; }
 #when-custom { font: inherit; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 #when-custom[hidden] { display: none; }
+
+/* 投票：候補の追加・ひとこと・割り勘 */
+.add-shops { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.add-shops[hidden], .comments[hidden] { display: none; }
+.add-shops .hint { margin: 0; }
+.comments { padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.comments h3 { margin: 0 0 6px; font-size: .95rem; }
+.comment-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.comment-list li { font-size: .9rem; overflow-wrap: anywhere; }
+.comment-list strong { margin-right: 6px; }
+.comment-list .mine strong::after { content: "（あなた）"; font-weight: 400; color: var(--muted); font-size: .8rem; }
+.comment-list .empty { color: var(--muted); }
+.comment-form { display: flex; gap: 8px; }
+.comment-form input { flex: 1; min-width: 0; font: inherit; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.split-inputs { display: grid; gap: 10px; }
+.sheet select { font: inherit; font-size: 1rem; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-weight: 400; }
+.split-result { display: block; margin: 14px 0; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-variant-numeric: tabular-nums; min-height: 1.5em; }
+.split-result strong { font-size: 1.3rem; }
+.split-result p { margin: 2px 0; }

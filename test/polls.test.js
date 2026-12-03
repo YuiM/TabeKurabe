@@ -259,3 +259,53 @@ test("投票の名前に SQL の文に見える値を入れても、文字とし
   const after = await (await fetch(`${app.base}/api/polls/${id}`)).json();
   assert.equal(after.voters.length, 1);
 });
+
+test("候補の追加：作った人だけが、合わせて6店まで足せる。決定後は足せない", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { title: "t", ids: ["demo-hp-0"], voter: VOTER_A }))).json();
+  await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_B, name: "はなこ", shopId: "demo-hp-0" }));
+  // 作った人以外は 403
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/shops`, json("PUT", { voter: VOTER_B, ids: ["demo-hp-1"] }))).status, 403);
+  const r = await fetch(`${app.base}/api/polls/${id}/shops`, json("PUT", { voter: VOTER_A, ids: ["demo-hp-1", "demo-hp-0", "demo-hp-2"] }));
+  assert.equal(r.status, 200);
+  const poll = await r.json();
+  assert.deepEqual(poll.ids, ["demo-hp-0", "demo-hp-1", "demo-hp-2"]); // 重複は1つに、元の順を保つ
+  assert.deepEqual(poll.tally, { "demo-hp-0": 1 }); // 前の票はそのまま
+  // 足した店に投票できる
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_B, name: "はなこ", shopId: "demo-hp-2" }))).status, 200);
+  // 7店以上・不正な ID・空は 400
+  const many = ["J000000001", "J000000002", "J000000003", "J000000004"];
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/shops`, json("PUT", { voter: VOTER_A, ids: many }))).status, 400);
+  for (const ids of [[], ["../x"], "demo-hp-3", [1]]) {
+    assert.equal((await fetch(`${app.base}/api/polls/${id}/shops`, json("PUT", { voter: VOTER_A, ids }))).status, 400, JSON.stringify(ids));
+  }
+  // 決定後は 409
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-1" }));
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/shops`, json("PUT", { voter: VOTER_A, ids: ["demo-hp-3"] }))).status, 409);
+  assert.equal((await fetch(`${app.base}/api/polls/nopenopenopenope/shops`, json("PUT", { voter: VOTER_A, ids: ["demo-hp-3"] }))).status, 404);
+});
+
+test("ひとこと：1人1つ、書き直し・空で削除、自分のものが分かる。決定後も書ける", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { title: "t", ids: ["demo-hp-0"], voter: VOTER_A }))).json();
+  const say = (voter, name, text) => fetch(`${app.base}/api/polls/${id}/comment`, json("PUT", { voter, name, text }));
+  assert.equal((await say(VOTER_A, "たろう", "辛いのは苦手です")).status, 200);
+  await say(VOTER_B, "はなこ", "30分遅れます‮");
+  let poll = await (await say(VOTER_A, "たろう", "  個室がいいです  ")).json();
+  assert.deepEqual(poll.comments.map((c) => [c.name, c.text]), [["はなこ", "30分遅れます"], ["たろう", "個室がいいです"]]);
+  assert.equal(poll.comments.find((c) => c.me).name, "たろう");
+  // 長い文は100文字まで。名前がないと 400
+  poll = await (await say(VOTER_B, "はなこ", "あ".repeat(300))).json();
+  assert.equal(poll.comments.find((c) => c.name === "はなこ").text.length, 100);
+  assert.equal((await say(VOTER_B, "", "x")).status, 400);
+  assert.equal((await say("bad", "x", "x")).status, 400);
+  // 決定後も書ける・空で消える
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0" }));
+  poll = await (await say(VOTER_A, "たろう", "")).json();
+  assert.deepEqual(poll.comments.map((c) => c.name), ["はなこ"]);
+  // 見る人のトークンで「自分のもの」が変わる
+  const other = await (await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": VOTER_B } })).json();
+  assert.equal(other.comments[0].me, true);
+});

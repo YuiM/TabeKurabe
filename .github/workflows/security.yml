@@ -143,8 +143,9 @@ jobs:
         run: |
           answers=$(docker logs app 2>&1 | grep -c "availability status=200" || true)
           votes=$(docker logs app 2>&1 | grep -c "vote status=200" || true)
-          echo "successful answers: $answers, votes: $votes"
-          test "$answers" -gt 50 && test "$votes" -gt 50
+          comments=$(docker logs app 2>&1 | grep -c "comment status=200" || true)
+          echo "successful answers: $answers, votes: $votes, comments: $comments"
+          test "$answers" -gt 50 && test "$votes" -gt 50 && test "$comments" -gt 50
       - name: No server errors during the scan
         if: always()
         run: |

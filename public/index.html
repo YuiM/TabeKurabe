@@ -104,6 +104,7 @@
       </div>
     </section>
 
+    <p id="poll-bar" class="notice" hidden></p>
     <p id="notice" class="notice" hidden></p>
     <p id="anchor" class="anchor" hidden><span id="anchor-text"></span> <button type="button" id="anchor-clear" class="chip">解除</button></p>
     <div class="result-head">
@@ -136,11 +137,21 @@
       <label>あなたの名前 <input id="voter-name" maxlength="20" autocomplete="nickname" placeholder="例：たろう"></label>
       <span id="poll-info" class="poll-info"></span>
       <a id="line-share" class="chip line" target="_blank" rel="noopener noreferrer">LINEで送る</a>
+      <button type="button" id="to-comments" class="chip">💬 ひとこと</button>
       <button type="button" id="poll-refresh" class="chip">更新</button>
     </div>
     <div id="decided" class="decided" role="status" hidden></div>
     <section id="schedule" class="schedule" aria-label="日程調整" hidden></section>
+    <div id="add-shops" class="add-shops" hidden></div>
     <div class="compare-scroll"><table id="compare-table"></table></div>
+    <section id="comments" class="comments" aria-labelledby="comments-title" hidden>
+      <h3 id="comments-title">ひとこと</h3>
+      <ul id="comment-list" class="comment-list"></ul>
+      <form id="comment-form" class="comment-form">
+        <input id="comment-text" maxlength="100" placeholder="例：辛いのは苦手です／30分遅れます" aria-label="あなたのひとこと" autocomplete="off">
+        <button type="submit" class="chip">送る</button>
+      </form>
+    </section>
   </dialog>
 
   <dialog id="mylist" class="compare" aria-labelledby="mylist-title">
@@ -188,6 +199,30 @@
       <div class="row end">
         <button type="button" id="share-cancel" class="chip">やめる</button>
         <button type="submit" class="primary">作成する</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="split-dialog" class="sheet" aria-labelledby="split-title">
+    <form id="split-form" method="dialog">
+      <h2 id="split-title" tabindex="-1">割り勘</h2>
+      <p class="hint">お会計と人数を入れると、1人あたりの金額を出します。</p>
+      <div class="split-inputs">
+        <label>お会計（円） <input id="split-total" type="number" inputmode="numeric" min="0" max="10000000" step="1" placeholder="例：38500"></label>
+        <label>人数 <input id="split-people" type="number" inputmode="numeric" min="1" max="200" step="1"></label>
+        <label>集める単位
+          <select id="split-unit">
+            <option value="1">1円</option>
+            <option value="100" selected>100円</option>
+            <option value="500">500円</option>
+            <option value="1000">1,000円</option>
+          </select>
+        </label>
+      </div>
+      <output id="split-result" class="split-result" for="split-total split-people split-unit" aria-live="polite"></output>
+      <div class="row end">
+        <button type="button" id="split-copy" class="chip">結果をコピー</button>
+        <button type="submit" class="primary">閉じる</button>
       </div>
     </form>
   </dialog>
