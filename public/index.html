@@ -163,8 +163,18 @@
       <button type="button" class="chip" data-mytab="want" aria-pressed="true">行きたい</button>
       <button type="button" class="chip" data-mytab="visited" aria-pressed="false">行った</button>
     </div>
+    <div class="mylist-tools">
+      <button type="button" id="mylist-open-only" class="chip" aria-pressed="false">営業中だけ</button>
+      <button type="button" id="mylist-share" class="chip">リンクで共有</button>
+    </div>
     <ul id="mylist-items" class="mylist-items"></ul>
-    <p class="hint mylist-note">マイリストはこの端末のブラウザにだけ保存されます。</p>
+    <div class="mylist-note">
+      <p class="hint">マイリストはこの端末のブラウザにだけ保存されます。機種変更やほかの端末へ移すときは、書き出したファイルを読み込んでください。</p>
+      <div class="row">
+        <button type="button" id="mylist-export" class="chip">書き出す</button>
+        <label class="chip file-chip">読み込む<input type="file" id="mylist-import" accept="application/json,.json"></label>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="save-dialog" class="sheet" aria-labelledby="save-title">
@@ -176,6 +186,18 @@
         <label><input type="radio" name="status" value="want" checked> ♡ 行きたい</label>
         <label><input type="radio" name="status" value="visited"> ✓ 行った</label>
       </fieldset>
+      <div id="visit-fields" class="visit-fields">
+        <fieldset class="stars-input">
+          <legend>自分の評価</legend>
+          <label><input type="radio" name="rating" value="" checked>なし</label>
+          <label><input type="radio" name="rating" value="1">★1</label>
+          <label><input type="radio" name="rating" value="2">★2</label>
+          <label><input type="radio" name="rating" value="3">★3</label>
+          <label><input type="radio" name="rating" value="4">★4</label>
+          <label><input type="radio" name="rating" value="5">★5</label>
+        </fieldset>
+        <label>行った日 <input type="date" id="save-visited-on"></label>
+      </div>
       <label>メモ <textarea id="save-memo" maxlength="200" rows="3" placeholder="例：レバーが絶品。次は個室で"></textarea></label>
       <div class="row end">
         <button type="button" id="save-delete" class="chip danger">削除</button>
