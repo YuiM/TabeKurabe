@@ -220,3 +220,30 @@ test("地名の入力候補：中・小エリアから語で始まる名前を�
   assert.deepEqual((await long.json()).areas, [], "地名より長い入力は候補なし（API を呼ばない）");
   assert.equal(calls, 2);
 });
+
+test("日時を指定して探す：その日時の営業状態で判定し、その時間に営業している店に絞れる", async (t) => {
+  const clock = () => Date.parse("2026-12-03T10:00:00+09:00"); // 木曜の朝
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} });
+    return Response.json({ results: { shop: [
+      { id: "J000000001", name: "夜の店", lat: "33.59", lng: "130.40", open: "月～土: 17:00～23:00", close: "日" },
+      { id: "J000000002", name: "昼の店", lat: "33.59", lng: "130.41", open: "月～日: 11:00～15:00" },
+    ] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch, clock });
+  t.after(app.close);
+  const now = await (await fetch(`${app.base}/api/search?keyword=x`)).json();
+  assert.deepEqual(now.results.map((r) => r.hours.label), ["17:00から", "11:00から"]);
+  // 土曜 19:00
+  const sat = await (await fetch(`${app.base}/api/search?keyword=x&at=2026-12-05T19:00`)).json();
+  assert.equal(sat.at, "2026-12-05T19:00");
+  assert.deepEqual(sat.results.map((r) => r.hours.label), ["営業中・23:00まで", "営業時間外"]);
+  const satOpen = await (await fetch(`${app.base}/api/search?keyword=x&at=2026-12-05T19:00&open_now=1`)).json();
+  assert.deepEqual(satOpen.results.map((r) => r.name), ["夜の店"]);
+  // 日曜は夜の店が定休日（「本日定休」ではなく「定休日」）
+  const sun = await (await fetch(`${app.base}/api/search?keyword=x&at=2026-12-06T19:00`)).json();
+  assert.equal(sun.results[0].hours.label, "定休日");
+  for (const bad of ["2026-12-05 19:00", "2026-02-30T19:00", "1999-12-05T19:00", "x"]) {
+    assert.equal((await fetch(`${app.base}/api/search?keyword=x&at=${encodeURIComponent(bad)}`)).status, 400, bad);
+  }
+});

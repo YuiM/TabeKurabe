@@ -274,3 +274,9 @@ a.route { color: var(--open); }
 .date-head .best { display: inline; }
 .date-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .date-item .voters { margin: 0; }
+
+/* 比較表：候補の中でいちばん */
+.compare td.best { font-weight: 700; }
+.compare td.best::before { content: "👍 "; }
+#when-custom { font: inherit; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+#when-custom[hidden] { display: none; }

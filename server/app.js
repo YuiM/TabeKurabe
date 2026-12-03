@@ -45,6 +45,13 @@ export const SECURITY_HEADERS = {
   "Cross-Origin-Resource-Policy": "same-origin",
 };
 
+// 「2026-12-18T19:00」形式で、実在する日時（2000〜2099年）か
+export function isJstDateTime(v) {
+  if (typeof v !== "string" || !/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return false;
+  const t = Date.parse(`${v}:00+09:00`);
+  return !Number.isNaN(t) && new Date(t + 9 * 3600000).toISOString().slice(0, 16) === v;
+}
+
 export function parseQuery(searchParams) {
   const num = (k) => { const v = searchParams.get(k); return v === null || v === "" ? null : Number(v); };
   const q = {
@@ -56,11 +63,13 @@ export function parseQuery(searchParams) {
     ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
     budgetMax: num("budget_max"),
     openNow: searchParams.get("open_now") === "1",
+    at: searchParams.get("at") || null, // この日時（日本時間）の営業状態で判定する。なければ今
     page: num("page") ?? 1,
     party: num("party"),
   };
   if (q.party !== null && !(Number.isInteger(q.party) && q.party >= 2 && q.party <= 200)) return { error: "party が不正です" };
   if (!(Number.isInteger(q.page) && q.page >= 1 && q.page <= 10)) return { error: "page が不正です" };
+  if (q.at !== null && !isJstDateTime(q.at)) return { error: "at は 2026-12-18T19:00 の形で指定してください" };
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
   if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
@@ -136,9 +145,10 @@ export function createApp({
 
     // 営業中かどうかは時刻で変わるので、キャッシュした結果にも毎回付け直す
     function withStatus(o) {
-      let list = o.results.map((r) => (r.hotpepper ? { ...r, hours: openStatus(r.hotpepper.open, r.hotpepper.close, clock()) } : r));
+      const when = input.at ? Date.parse(`${input.at}:00+09:00`) : clock();
+      let list = o.results.map((r) => (r.hotpepper ? { ...r, hours: openStatus(r.hotpepper.open, r.hotpepper.close, when, { future: Boolean(input.at) }) } : r));
       if (input.openNow) list = list.filter((r) => r.hours?.state === "open");
-      return { ...o, results: list };
+      return { ...o, results: list, at: input.at };
     }
   }
 
