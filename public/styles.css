@@ -322,3 +322,5 @@ a.route { color: var(--open); }
 .memo { overflow-wrap: anywhere; }
 /* iPhone の Safari は、文字が 16px 未満の入力欄を選ぶと画面を拡大してしまう（ダイアログが画面からはみ出す）。入力欄は 16px にする */
 .voter input, .date-row input, .comment-form input, .options select, .options input { font-size: 16px; }
+/* キーボードが開いている間（app.js が visualViewport から kb-open を付ける）は、ダイアログを見えている範囲に収める */
+.kb-open dialog[open] { margin: calc(var(--vv-top, 0px) + 8px) auto auto; max-height: calc(var(--vv-h, 100dvh) - 16px); overflow-y: auto; }

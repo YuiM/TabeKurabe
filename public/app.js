@@ -1310,6 +1310,23 @@ function closeOnBackdrop(dialog) {
   });
 }
 closeOnBackdrop($("compare"));
+
+// iPhone ではキーボードが開いても画面（レイアウト）の高さは変わらず、ダイアログの下の方の入力欄がキーボードに隠れる。
+// キーボードが開いている間は、ダイアログを見えている範囲に合わせ、入力中の欄をその中に表示する
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const root = document.documentElement;
+  const fit = () => {
+    const keyboard = window.innerHeight - vv.height > 120;
+    root.classList.toggle("kb-open", keyboard);
+    root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+    root.style.setProperty("--vv-h", `${Math.round(vv.height)}px`);
+    const active = document.activeElement;
+    if (keyboard && active?.closest("dialog[open]")) requestAnimationFrame(() => active.scrollIntoView({ block: "nearest" }));
+  };
+  vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
+}
 $("share-form").addEventListener("submit", createPoll);
 $("add-date").addEventListener("click", () => addDateInput());
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
