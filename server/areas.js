@@ -7,7 +7,8 @@ const DAY = 24 * 60 * 60 * 1000;
 async function lookup(kind, word, { apiKey, fetch }) {
   const params = new URLSearchParams({ key: apiKey, format: "json", keyword: word });
   const res = await fetch(`${BASE}/${kind}/v1/?${params}`, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) return [];
+  // エラーは「地名ではない」と区別する（1日覚えてしまわないように、呼び出し元で失敗として扱う）
+  if (!res.ok) throw new Error(`エリア API エラー (HTTP ${res.status})`);
   const body = await res.json().catch(() => ({}));
   return body?.results?.[kind] ?? [];
 }
@@ -44,14 +45,16 @@ export function createAreaResolver({ apiKey, fetch = globalThis.fetch, clock = (
   }
 
   // キーワードを語に分け、最初に見つかった地名を1つだけエリアにする（残りの語はキーワードのまま）
+  // エリアの API に届かなかった語があれば failed を返す（地名なしの結果を覚えてしまわないように）
   return async function resolve(keyword) {
     const words = keyword.split(/\s+/).filter(Boolean);
+    let failed = false;
     for (const [i, word] of words.entries()) {
       if (i >= 3 || word.length < 2 || word.length > 20) continue;
-      const area = await findArea(word).catch(() => null);
-      if (area) return { area, keyword: words.filter((_, j) => j !== i).join(" ") };
+      const area = await findArea(word).catch(() => { failed = true; return null; });
+      if (area) return { area, keyword: words.filter((_, j) => j !== i).join(" "), failed: false };
     }
-    return { area: null, keyword };
+    return { area: null, keyword, failed };
   };
 }
 
@@ -61,9 +64,11 @@ export function createAreaSuggester({ apiKey, fetch = globalThis.fetch, clock = 
   return async function suggest(word) {
     const hit = cache.get(word);
     if (hit && hit.expires > clock()) return hit.list;
+    let failed = false;
+    const fail = () => { failed = true; return []; };
     const [middle, small] = await Promise.all([
-      lookup("middle_area", word, { apiKey, fetch }).catch(() => []),
-      lookup("small_area", word, { apiKey, fetch }).catch(() => []),
+      lookup("middle_area", word, { apiKey, fetch }).catch(fail),
+      lookup("small_area", word, { apiKey, fetch }).catch(fail),
     ]);
     const seen = new Set();
     const list = [];
@@ -79,6 +84,7 @@ export function createAreaSuggester({ apiKey, fetch = globalThis.fetch, clock = 
       list.push({ name, pref });
       if (list.length >= 8) break;
     }
+    if (failed) return list; // 取れなかったときは覚えない（次の入力で取り直す）
     if (cache.size > 1000) cache.clear();
     cache.set(word, { list, expires: clock() + DAY });
     return list;

@@ -109,7 +109,12 @@ function saveButton(shop) {
 }
 
 const todayJst = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
-const syncVisitFields = () => { $("visit-fields").hidden = $("save-form").elements.status.value !== "visited"; };
+const syncVisitFields = () => {
+  const visited = $("save-form").elements.status.value === "visited";
+  $("visit-fields").hidden = !visited;
+  // iPhone では空の日付欄が何も表示されず分かりにくいので、「行った」にしたら今日を入れておく
+  if (visited && !$("save-visited-on").value) $("save-visited-on").value = todayJst();
+};
 
 function openSaveDialog(shop) {
   editing = shop;
@@ -1294,7 +1299,17 @@ $("tray-share").addEventListener("click", openShareDialog);
 $("compare-share").addEventListener("click", () => (compareKind === "poll" ? shareCurrentPage() : openShareDialog()));
 $("tray-clear").addEventListener("click", () => { shortlist.clear(); saveShortlist(); });
 $("compare-close").addEventListener("click", () => $("compare").close());
-$("compare").addEventListener("click", (e) => { if (e.target === $("compare")) $("compare").close(); });
+// 外側（背景）をタップしたら閉じる。ダイアログの中の余白も target がダイアログ自身になるため、位置で外側かを確かめる
+// （スマホで、ボタンの少し横の余白をタップしただけで閉じてしまわないように）
+function closeOnBackdrop(dialog) {
+  dialog.addEventListener("click", (e) => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) dialog.close();
+  });
+}
+closeOnBackdrop($("compare"));
 $("share-form").addEventListener("submit", createPoll);
 $("add-date").addEventListener("click", () => addDateInput());
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
@@ -1308,7 +1323,7 @@ for (const id of ["split-total", "split-people", "split-unit"]) $(id).addEventLi
 $("split-copy").addEventListener("click", copySplit);
 $("open-mylist").addEventListener("click", openMylist);
 $("mylist-close").addEventListener("click", () => $("mylist").close());
-$("mylist").addEventListener("click", (e) => { if (e.target === $("mylist")) $("mylist").close(); });
+closeOnBackdrop($("mylist"));
 for (const b of document.querySelectorAll("[data-mytab]")) b.addEventListener("click", () => { mylistTab = b.dataset.mytab; renderMylist(); });
 $("save-form").addEventListener("submit", submitSave);
 for (const r of $("save-form").elements.status) r.addEventListener("change", syncVisitFields);

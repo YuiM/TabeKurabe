@@ -175,6 +175,48 @@ test("地名はエリアの条件にし、残りの語だけでキーワード�
   assert.equal(gourmet[2].searchParams.get("middle_area"), null);
 });
 
+test("地名の判定に一時的に失敗したときは結果を覚えず、次の検索で判定し直す", async (t) => {
+  let areaDown = true;
+  const gourmet = [];
+  const fakeFetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.includes("_area/")) {
+      if (areaDown) throw new Error("timeout");
+      if (u.pathname.includes("middle_area") && u.searchParams.get("keyword") === "天神") {
+        return Response.json({ results: { middle_area: [{ code: "Y706", name: "天神", large_area: { name: "福岡" } }] } });
+      }
+      return Response.json({ results: {} });
+    }
+    gourmet.push(u);
+    return Response.json({ results: { shop: [] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const url = `${app.base}/api/search?keyword=${encodeURIComponent("天神 もつ鍋")}`;
+  let body = await (await fetch(url)).json();
+  assert.equal(body.area, null); // 地名なしでも結果は返す
+  assert.equal(gourmet[0].searchParams.get("keyword"), "天神 もつ鍋");
+  areaDown = false;
+  body = await (await fetch(url)).json();
+  assert.deepEqual(body.area, { name: "天神", pref: "福岡" });
+  assert.equal(gourmet[1].searchParams.get("middle_area"), "Y706");
+  // HTTP エラーも「地名ではない」と覚えない
+  let status = 500;
+  const app2 = await start({ hotpepperKey: "hkey", fetch: async (u) => (String(u).includes("_area/")
+    ? (status === 500 ? new Response("err", { status }) : Response.json({ results: { middle_area: [{ code: "Y700", name: "博多", large_area: { name: "福岡" } }] } }))
+    : Response.json({ results: { shop: [] } })) });
+  t.after(app2.close);
+  const url2 = `${app2.base}/api/search?keyword=${encodeURIComponent("博多 ラーメン")}`;
+  assert.equal((await (await fetch(url2)).json()).area, null);
+  status = 200;
+  assert.equal((await (await fetch(url2)).json()).area?.name, "博多");
+  // 地名の入力候補も、失敗した結果を覚えない
+  status = 500;
+  assert.deepEqual((await (await fetch(`${app2.base}/api/areas?q=${encodeURIComponent("博")}`)).json()).areas, []);
+  status = 200;
+  assert.equal((await (await fetch(`${app2.base}/api/areas?q=${encodeURIComponent("博")}`)).json()).areas[0]?.name, "博多");
+});
+
 test("営業中だけに絞る（open_now=1）", async (t) => {
   // 2026-12-01（火）20:00 JST
   const clock = () => Date.parse("2026-12-01T20:00:00+09:00");
