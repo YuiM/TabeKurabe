@@ -263,7 +263,7 @@ footer a { color: inherit; }
 .decided[hidden] { display: none; }
 .compare td.chosen { background: var(--accent-soft) !important; }
 .compare td.chosen .vote::after { content: "決"; }
-.decide { min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--open); background: transparent; color: var(--open); }
+.decide { min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); }
 .vote:disabled { cursor: default; opacity: 1; }
 .chip.line { color: #fff; background: #04873a; border-color: #04873a; text-decoration: none; font-weight: 700; }
 .facts .party { font-weight: 700; color: var(--accent); }
@@ -297,6 +297,7 @@ a.route { color: var(--open); }
 .date-options legend { font-weight: 700; font-size: .9rem; padding: 0 4px; }
 .date-options .hint { margin: 0 0 8px; }
 .date-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.date-row .dow { min-width: 2.2em; color: var(--muted); font-weight: 700; }
 .date-row input { flex: 1; min-width: 0; font: inherit; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .schedule { padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .schedule[hidden] { display: none; }
@@ -306,7 +307,7 @@ a.route { color: var(--open); }
 .schedule th { white-space: nowrap; font-weight: 700; }
 .schedule .counts { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .schedule tr.lead { background: var(--accent-soft); }
-.schedule tr.chosen { background: color-mix(in srgb, var(--open) 14%, transparent); }
+.schedule tr.chosen { background: var(--accent-soft); }
 .schedule .best { display: block; font-size: .7rem; color: var(--accent); font-weight: 700; }
 .marks { display: inline-flex; gap: 4px; }
 .mark { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--card); font-weight: 800; font-size: 1rem; }
@@ -319,7 +320,7 @@ a.route { color: var(--open); }
 .date-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .date-item { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
 .date-item.lead { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-.date-item.chosen { background: color-mix(in srgb, var(--open) 14%, transparent); border-color: var(--open); }
+.date-item.chosen { background: var(--accent-soft); border-color: var(--accent); }
 .date-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .date-head .counts { margin-left: auto; }
 .date-head .best { display: inline; }
@@ -346,7 +347,7 @@ a.route { color: var(--open); }
 .comment-form { display: flex; gap: 8px; }
 .comment-form input { flex: 1; min-width: 0; font: inherit; min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .split-inputs { display: grid; gap: 10px; }
-.sheet select { font: inherit; font-size: 1rem; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-weight: 400; }
+.sheet select { margin-left: 0; font: inherit; font-size: 1rem; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-weight: 400; }
 /* 割り勘の結果は伝票：下の端をギザギザに切る */
 .split-result { --zig: 12px; display: block; margin: 14px 0; padding: 12px 14px calc(12px + var(--zig) / 2); border-radius: 6px 6px 0 0; background: var(--soft); font-variant-numeric: tabular-nums; min-height: 1.5em;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--zig) 100%;
@@ -381,12 +382,13 @@ a.route { color: var(--open); }
 .poll-howto[hidden] { display: none; }
 
 /* ---- 判子：朱の丸枠・明朝・少し傾ける。「いちばん」「決まった」の印だけに使う（docs/design.md） ---- */
-.compare td.best::after, .compare td.chosen .vote::after, .decided::before {
+.compare td.best::after, .compare td.chosen .vote::after, .decided::before, .date-head .stamp {
   display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; margin-left: 6px; vertical-align: middle;
   border: 2px solid var(--accent); border-radius: 50%; color: var(--accent); background: transparent;
   font-family: var(--mincho); font-weight: 700; font-size: .78rem; line-height: 1; transform: rotate(-10deg);
 }
 .compare td.chosen .vote::after { border-color: currentColor; color: inherit; }
+.date-head .stamp { width: auto; height: auto; padding: 3px 6px; margin: 0; border-radius: 6px; letter-spacing: .1em; }
 .decided::before { width: auto; height: auto; padding: 5px 7px; margin: 0; border-radius: 6px; font-size: .9rem; letter-spacing: .1em; }
 
 /* ---- お店の名前：スマホは太いゴシック（小さい明朝は読みにくい）、タブレット・PC は明朝 ---- */
