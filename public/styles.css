@@ -86,6 +86,18 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 .start[hidden] { display: none; }
 .big { font-size: 1.1rem; padding: 14px 24px; border-radius: var(--radius); width: min(100%, 360px); min-height: 56px; box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent); }
 .start .row { justify-content: center; }
+/* はじめての人への流れ（B-011）：一・二・三は判子と同じ朱の丸枠 */
+.start-lead { margin: 0 0 12px; font-family: var(--mincho); font-feature-settings: "palt"; font-size: var(--fs-sheet); font-weight: 600; letter-spacing: .06em; }
+.steps { list-style: none; margin: 0 auto 20px; padding: 0; display: grid; gap: 10px; max-width: 30em; text-align: left; }
+.steps li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; font-size: .92rem; line-height: 1.6; }
+.step-no { display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; border: 2px solid var(--accent); border-radius: 50%; color: var(--accent); font-family: var(--mincho); font-weight: 700; font-size: .85rem; }
+/* 条件を選び終えたら畳む（スマホだけ。PC は横に余裕があるので出さない）（B-010） */
+.options-done { display: none; width: 100%; margin-top: 12px; }
+@media (max-width: 700px) {
+  .options-done { display: block; }
+  /* 条件の欄を開いている間は上に貼り付けない（貼り付くと結果がほとんど見えない） */
+  .search:has(#options:not([hidden])) { position: static; }
+}
 .hint { color: var(--muted); font-size: .85rem; margin: 16px 0 6px; }
 
 /* ---- 結果の見出し ---- */

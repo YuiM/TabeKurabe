@@ -140,6 +140,21 @@ test("実 API：予算の上限があると100件取得し、予算コードか�
   assert.deepEqual(body.results.map((r) => r.id), ["J1"]);
 });
 
+test("実 API：新しい予算コード（B015〜B021）も上限が分かり、予算の絞り込みで落ちない（B-015）", async (t) => {
+  const fakeFetch = async () => Response.json({ results: { shop: [
+    { id: "J1", name: "6千円台", lat: "35.66", lng: "139.70", budget: { code: "B016", name: "6001～7000円" } },
+    { id: "J2", name: "7千円台", lat: "35.67", lng: "139.71", budget: { code: "B017", name: "7001～8000円" } },
+    { id: "J3", name: "1万2千円台", lat: "35.68", lng: "139.72", budget: { code: "B021", name: "12001～15000円" } },
+  ] } });
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const seven = await (await fetch(`${app.base}/api/search?keyword=x&budget_max=7000`)).json();
+  assert.deepEqual(seven.results.map((r) => r.id), ["J1"]);
+  const ten = await (await fetch(`${app.base}/api/search?keyword=x&budget_max=10000`)).json();
+  assert.deepEqual(ten.results.map((r) => r.id).sort(), ["J1", "J2"]);
+  assert.equal(ten.results.find((r) => r.id === "J2").hotpepper.budgetMax, 8000);
+});
+
 test("地名はエリアの条件にし、残りの語だけでキーワード検索する（福岡で「博多 もつ鍋」）", async (t) => {
   const gourmet = [];
   const areaCalls = [];
@@ -235,6 +250,29 @@ test("営業中だけに絞る（open_now=1）", async (t) => {
   const open = await (await fetch(`${app.base}/api/search?keyword=x&open_now=1`)).json();
   assert.deepEqual(open.results.map((r) => r.name), ["夜の店"]);
   assert.equal((await fetch(`${app.base}/api/search?keyword=x&page=11`)).status, 400);
+});
+
+test("駐車場・バリアフリー：絞り込みを渡し、あり／なしと説明の文を返す（B-013）", async (t) => {
+  const urls = [];
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} });
+    urls.push(new URL(url));
+    return Response.json({ results: { shop: [{ id: "J000000001", name: "駐車場のある店", lat: "33.59", lng: "130.40",
+      parking: "あり ：近くにコインパーキング有", barrier_free: "なし ：段差があります" },
+      { id: "J000000002", name: "説明なし", lat: "33.59", lng: "130.41", parking: "なし ：-", barrier_free: "未確認" }] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=x&filters=parking,barrier_free`)).json();
+  assert.equal(urls[0].searchParams.get("parking"), "1");
+  assert.equal(urls[0].searchParams.get("barrier_free"), "1");
+  const hp = body.results[0].hotpepper;
+  assert.equal(hp.features.parking, true);
+  assert.equal(hp.features.barrier_free, false);
+  assert.equal(hp.parking, "あり：近くにコインパーキング有");
+  assert.equal(hp.barrierFree, "なし：段差があります");
+  assert.equal(body.results[1].hotpepper.parking, "なし");
+  assert.equal(body.results[1].hotpepper.barrierFree, null);
 });
 
 test("人数で絞る：宴会の収容人数をホットペッパーに渡す", async (t) => {
