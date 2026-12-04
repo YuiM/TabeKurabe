@@ -506,7 +506,10 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
         shops.map((s) => {
           const v = get(s) || "—";
           const cls = [v === "○" ? "yes" : v === "×" ? "no" : "", best.has(s.key) ? "best" : ""].filter(Boolean).join(" ");
-          return el("td", { textContent: v, className: cls, title: best.has(s.key) ? "候補の中でいちばん" : "" });
+          const td = el("td", { textContent: v, className: cls, title: best.has(s.key) ? "候補の中でいちばん" : "" });
+          // 「いちばん」の判子（安・近・広・大・良）。CSS が data-hanko を朱の丸枠で表示する
+          if (best.has(s.key)) td.dataset.hanko = BEST[name].hanko;
+          return td;
         }));
     });
   const links = el("tr", {}, el("th", { scope: "row", textContent: "詳しく見る" }),
@@ -545,11 +548,11 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
 // 比較表で「いちばん」の店（安い・近い・広い・評価が高い）。全店が同じ値なら印を付けない
 let compareAt = null; // 比較表の営業状態をこの日時（日本時間）で見る
 const BEST = {
-  "予算": { pick: Math.min, get: (s) => s.hotpepper?.budgetMax },
-  "距離": { pick: Math.min, get: (s) => s.distance },
-  "席数": { pick: Math.max, get: (s) => s.hotpepper?.capacity },
-  "宴会": { pick: Math.max, get: (s) => s.hotpepper?.partyCapacity },
-  "Google評価": { pick: Math.max, get: (s) => s.google?.rating },
+  "予算": { hanko: "安", pick: Math.min, get: (s) => s.hotpepper?.budgetMax },
+  "距離": { hanko: "近", pick: Math.min, get: (s) => s.distance },
+  "席数": { hanko: "広", pick: Math.max, get: (s) => s.hotpepper?.capacity },
+  "宴会": { hanko: "大", pick: Math.max, get: (s) => s.hotpepper?.partyCapacity },
+  "Google評価": { hanko: "良", pick: Math.max, get: (s) => s.google?.rating },
 };
 function bestKeys(row, shops) {
   const rule = BEST[row];
@@ -591,7 +594,7 @@ const fmtDate = (d) => new Date(`${d}:00+09:00`).toLocaleString("ja-JP", { month
 function decisionText(poll) {
   const chosen = poll?.decided && pollShops.find((s) => s.id === poll.decided);
   const parts = [poll?.decidedDate && fmtDate(poll.decidedDate), chosen && `「${chosen.name}」`].filter(Boolean);
-  return parts.length ? { text: `🎉 ${parts.join("・")}に決まりました`, chosen } : null;
+  return parts.length ? { text: `${parts.join("・")}に決まりました`, chosen } : null;
 }
 
 // LINE で送る文面。決まる前は「何をしてほしいか」、決まった後は案内（日時・お店・行き方）にする（B-004）
@@ -1006,7 +1009,7 @@ let view = "list";
 let map = null, markerLayer = null, hereLayer = null;
 const markers = new Map(); // shop.key → 地図上のマーカー
 const markerStyle = (picked) => ({
-  radius: picked ? 9 : 7, weight: 2, color: "#9a3412", fillColor: picked ? "#c2410c" : "#fdba74", fillOpacity: 0.9,
+  radius: picked ? 9 : 7, weight: 2, color: "#8f2a20", fillColor: picked ? "#b7372b" : "#f0b3a6", fillOpacity: 0.9,
 });
 function restyleMarkers() {
   for (const [key, m] of markers) { const p = shortlist.has(key); m.setStyle(markerStyle(p)); m.setRadius(p ? 9 : 7); if (p) m.bringToFront(); }

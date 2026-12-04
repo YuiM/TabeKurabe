@@ -1,13 +1,13 @@
 {
   "name": "食べくらべ",
   "short_name": "食べくらべ",
-  "description": "グルメサイトの情報を、ひとつの画面で見比べる",
+  "description": "飲み会のお店を探して、くらべて、みんなで決める",
   "lang": "ja",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#faf7f2",
-  "theme_color": "#c2410c",
+  "background_color": "#f4efe4",
+  "theme_color": "#1f3a5c",
   "icons": [
     {
       "src": "icon.svg",
