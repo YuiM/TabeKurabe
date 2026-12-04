@@ -46,14 +46,13 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 .chip[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 #filters .chip[aria-pressed=true]::before { content: "✓"; margin-right: 2px; }
 
-/* こだわり条件：スマホでは横にスクロール（3行に折り返して場所を取らない） */
+/* こだわり条件：スマホでも折り返して全部見せる（横スクロールだと「子連れOK」「座敷」などが画面の外にあり、
+   ユーザーテストで誰も気づけなかった。B-003）。条件の欄は畳めるので、行が増えても結果の邪魔にならない */
 .filters { margin-top: 10px; }
 .filters:empty { display: none; }
 @media (max-width: 700px) {
-  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -12px; padding: 2px 12px; scroll-snap-type: x proximity;
-    mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 24px), transparent); }
-  .filters::-webkit-scrollbar { display: none; }
-  .filters .chip { scroll-snap-align: start; }
+  .filters { gap: 6px; }
+  .filters .chip { padding: 4px 11px; font-size: .9rem; }
 }
 
 /* ---- 最初の画面 ---- */
@@ -324,3 +323,6 @@ a.route { color: var(--open); }
 .voter input, .date-row input, .comment-form input, .options select, .options input { font-size: 16px; }
 /* キーボードが開いている間（app.js が visualViewport から kb-open を付ける）は、ダイアログを見えている範囲に収める */
 .kb-open dialog[open] { margin: calc(var(--vv-top, 0px) + 8px) auto auto; max-height: calc(var(--vv-h, 100dvh) - 16px); overflow-y: auto; }
+/* 投票を受け取った人への「やること」（B-007） */
+.poll-howto { margin: 0; padding: 8px 14px; background: var(--accent-soft); color: var(--text); font-size: .88rem; line-height: 1.6; border-bottom: 1px solid var(--line); }
+.poll-howto[hidden] { display: none; }

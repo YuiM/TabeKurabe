@@ -594,6 +594,29 @@ function decisionText(poll) {
   return parts.length ? { text: `🎉 ${parts.join("・")}に決まりました`, chosen } : null;
 }
 
+// LINE で送る文面。決まる前は「何をしてほしいか」、決まった後は案内（日時・お店・行き方）にする（B-004）
+function pollMessage(poll) {
+  const decision = decisionText(poll);
+  if (!decision) {
+    const ask = poll.dates?.length ? "どのお店がいいか投票し、日程に ○△× で答えてください" : "どのお店がいいか投票してください";
+    return [`【${poll.title}】`, ask, location.href].join("\n");
+  }
+  const shop = decision.chosen;
+  return [
+    `【${poll.title}】が決まりました`,
+    poll.decidedDate ? `日時：${fmtDate(poll.decidedDate)}` : (poll.dates?.length && "日時：まだ決まっていません"),
+    shop ? `お店：${shop.name}` : "お店：まだ決まっていません",
+    shop && (shop.hotpepper?.access || shop.address) && `行き方：${shop.hotpepper?.access || shop.address}`,
+    shop?.hotpepper?.url && `お店のページ：${shop.hotpepper.url}`,
+    `詳しく・地図：${location.href}`,
+  ].filter(Boolean).join("\n");
+}
+
+async function copyPollMessage(poll) {
+  const text = pollMessage(poll);
+  try { await navigator.clipboard.writeText(text); toast("案内文をコピーしました"); } catch { toast(text); }
+}
+
 function renderVoter(poll) {
   $("voter").hidden = !poll;
   const decision = decisionText(poll);
@@ -602,11 +625,18 @@ function renderVoter(poll) {
     const canCalendar = poll.decidedDate && decision.chosen;
     $("decided").replaceChildren(...[el("span", { textContent: decision.text }),
       canCalendar && el("button", { type: "button", className: "chip", textContent: "📅 カレンダーに追加", onclick: () => downloadIcs(poll, decision.chosen) }),
-      decision.chosen && el("button", { type: "button", className: "chip", textContent: "💴 割り勘", onclick: () => openSplit(poll) })].filter(Boolean));
+      decision.chosen && el("button", { type: "button", className: "chip", textContent: "💴 割り勘", onclick: () => openSplit(poll) }),
+      el("button", { type: "button", className: "chip", textContent: "📋 案内文をコピー", onclick: () => copyPollMessage(poll) })].filter(Boolean));
   }
   renderSchedule(poll);
   if (!poll) return;
-  $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(`${poll.title}\nどのお店がいいか投票してください\n${location.href}`)}`;
+  // 受け取った人が何をすればいいか（B-007）。決まる前で、まだお店に投票していない間だけ出す
+  const steps = ["名前を入れる", poll.dates?.length && "日程に ○△× で答える", "行きたいお店の「ここがいい」を押す"].filter(Boolean);
+  $("poll-howto").hidden = Boolean(decision || poll.myVote);
+  $("poll-howto").textContent = (poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : "やること：")
+    + steps.map((t, i) => `${"①②③"[i]} ${t}`).join("　");
+  $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(pollMessage(poll))}`;
+  $("line-share").textContent = decision ? "LINEで案内" : "LINEで送る";
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
   $("poll-info").textContent = `${poll.voters.length}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
 }
@@ -868,7 +898,7 @@ async function loadPoll(id, { justCreated = false } = {}) {
     openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
     // 比較表を閉じても投票に戻れるように
     showPollNotice();
-    if (justCreated) toast("投票ページを作りました。「共有」からリンクを送ってください");
+    if (justCreated) toast("投票ページを作りました。「LINEで送る」（または「共有」）でみんなに送ってください");
   } catch (e) {
     $("summary").textContent = e.message;
   }
@@ -1084,6 +1114,8 @@ function focusPoints(points) {
 
 // ---- 検索 ----
 let currentParams = null, currentPage = 1;
+// 条件を続けて変えると検索が重なり、先に出した検索の応答が後から届くことがある。最後に出した検索の結果だけを表示する
+let searchSeq = 0;
 
 function buildParams() {
   const params = new URLSearchParams({ keyword: $("keyword").value.trim(), radius: $("radius").value, sort: $("sort").value });
@@ -1141,9 +1173,11 @@ async function search({ more = false, collapse = false } = {}) {
     showSkeleton();
   }
   $("more").hidden = true;
+  const seq = ++searchSeq;
   setBusy(true);
   try {
     const data = await api(`/api/search?${params}`);
+    if (seq !== searchSeq) return; // もっと新しい検索が出ている
     const notes = [];
     if (data.demo) notes.push("デモモードです（API キー未設定のため架空のサンプル店舗を表示しています）");
     for (const s of data.status.filter((s) => !s.ok)) notes.push(`${SOURCE_LABEL[s.source]} から取得できませんでした：${s.error}`);
@@ -1155,11 +1189,12 @@ async function search({ more = false, collapse = false } = {}) {
     $("summary").textContent = summaryText(data, lastResults.length);
     $("more").hidden = !data.hasMore;
   } catch (e) {
+    if (seq !== searchSeq) return;
     $("summary").textContent = e.message;
     if (more) currentPage -= 1;
     else $("results").replaceChildren();
   } finally {
-    setBusy(false);
+    if (seq === searchSeq) setBusy(false);
   }
 }
 
