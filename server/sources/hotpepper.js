@@ -16,6 +16,8 @@ export const FILTERS = {
   horigotatsu: "掘りごたつ",
   child: "子連れOK",
   english: "英語メニュー",
+  parking: "駐車場あり",
+  barrier_free: "バリアフリー",
 };
 
 // ジャンル（ホットペッパーのジャンルマスタ。https://webservice.recruit.co.jp/hotpepper/genre/v1/ と同じ）
@@ -26,10 +28,14 @@ export const GENRES = {
   G013: "ラーメン", G016: "お好み焼き・もんじゃ", G014: "カフェ・スイーツ", G015: "その他グルメ",
 };
 
-// 予算コード → その区分の上限（円）。https://webservice.recruit.co.jp/doc/hotpepper/reference.html#a3
+// 予算コード → その区分の上限（円）。予算マスタ https://webservice.recruit.co.jp/hotpepper/budget/v1/ と同じ。
+// 5,001円以上は 2026 年時点で 1,000〜3,000円刻みの B015〜B021 に細かくなっている（B004〜B006 は古い区分。残っている店のために残す）。
+// 対応表にないコードの店は「予算の上限が分からない」として予算の絞り込みで落ちるため、マスタが変わったら必ず足す（B-015）
 export const BUDGET_MAX = {
   B009: 500, B010: 1000, B011: 1500, B001: 2000, B002: 3000, B003: 4000, B008: 5000,
-  B004: 7000, B005: 10000, B006: 15000, B012: 20000, B013: 30000, B014: Infinity,
+  B015: 6000, B016: 7000, B017: 8000, B018: 9000, B019: 10000, B020: 12000, B021: 15000,
+  B012: 20000, B013: 30000, B014: Infinity,
+  B004: 7000, B005: 10000, B006: 15000,
 };
 
 // 店舗ID の形式（ホットペッパーは J + 数字。デモデータは demo-hp-数字）。これ以外は受け付けない
@@ -79,6 +85,13 @@ export function yesNo(v) {
   return true;
 }
 
+// 「あり ：〜」を「あり：〜」に整え、長すぎる説明（宣伝の語の羅列など）は切る
+function detail(v) {
+  if (!v || /^(未確認|-)/.test(v)) return null;
+  const text = String(v).replace(/\s*：\s*/, "：").replace(/：[-－\s]*$/, "").trim();
+  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+}
+
 function toEntry(s) {
   return {
     source: "hotpepper",
@@ -114,7 +127,12 @@ function toEntry(s) {
         horigotatsu: yesNo(s.horigotatsu),
         child: yesNo(s.child),
         english: yesNo(s.english),
+        parking: yesNo(s.parking),
+        barrier_free: yesNo(s.barrier_free),
       },
+      // 駐車場・バリアフリーは「あり ：近くにコインパーキング有」のように中身が大事なので、文も残す（B-013）
+      parking: detail(s.parking),
+      barrierFree: detail(s.barrier_free),
       coupon: s.coupon_urls?.sp || null,
       nonSmoking: s.non_smoking || null,
     },

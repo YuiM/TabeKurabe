@@ -94,10 +94,19 @@
           </label>
         </div>
         <div class="row filters" id="filters" role="group" aria-label="こだわり条件"></div>
+        <!-- スマホだけ：条件を選び終えたら畳んで結果へ（B-010） -->
+        <button type="button" id="options-done" class="primary options-done">条件を閉じる</button>
       </div>
     </form>
 
     <section id="start" class="start" aria-label="はじめに">
+      <p class="start-lead">飲み会のお店を、みんなで決める。</p>
+      <!-- はじめての人に流れを見せる（B-011）。「候補」「くらべる」は画面のボタンと同じ言葉にする -->
+      <ol class="steps" aria-label="使い方">
+        <li><span class="step-no" aria-hidden="true">一</span><span><b>探す</b>：地名や料理で検索</span></li>
+        <li><span class="step-no" aria-hidden="true">二</span><span><b>候補に入れる</b>：気になるお店の「＋ 候補に入れる」を押す（6店まで）</span></li>
+        <li><span class="step-no" aria-hidden="true">三</span><span><b>くらべる・決める</b>：下の帯の「くらべる」で表にして見比べ、「投票で決める」で LINE に送る</span></li>
+      </ol>
       <button type="button" id="start-locate" class="primary big">📍 近くのお店を探す</button>
       <div id="recent-wrap" hidden>
         <p class="hint">最近の検索</p>

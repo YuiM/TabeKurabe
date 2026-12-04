@@ -477,6 +477,8 @@ const ROWS = [
   ["掘りごたつ", (s) => yn(s.hotpepper?.features?.horigotatsu)],
   ["子連れ", (s) => yn(s.hotpepper?.features?.child)],
   ["英語メニュー", (s) => yn(s.hotpepper?.features?.english)],
+  ["駐車場", (s) => s.hotpepper?.parking ?? yn(s.hotpepper?.features?.parking)],
+  ["バリアフリー", (s) => s.hotpepper?.barrierFree ?? yn(s.hotpepper?.features?.barrier_free)],
 ];
 
 let compareKind = null; // shortlist（自分の候補）/ poll（投票）/ shared（共有リンク）
@@ -1190,6 +1192,7 @@ async function search({ more = false, collapse = false } = {}) {
     showResults(anchor ? data.results.filter((r) => r.key !== anchor.key) : data.results, { append: more });
     if (!lastResults.length) $("results").replaceChildren(emptyState());
     $("summary").textContent = summaryText(data, lastResults.length);
+    $("options-done").textContent = `${lastResults.length}${data.hasMore ? "店以上" : "店"}を見る`;
     $("more").hidden = !data.hasMore;
   } catch (e) {
     if (seq !== searchSeq) return;
@@ -1389,6 +1392,14 @@ $("mylist-import").addEventListener("change", importMylist);
 $("save-cancel").addEventListener("click", () => $("save-dialog").close());
 $("save-delete").addEventListener("click", deleteSaved);
 
+// スマホでは条件の欄を畳んで始める。開いたままだと最初の画面が条件だけになり、文字を大きくした人には使い方も見えない（B-010）
+if (narrow.matches) setOptionsOpen(false);
+$("options-done").addEventListener("click", () => {
+  setOptionsOpen(false);
+  // 畳むと検索欄がまた上に貼り付くので、その下に件数が見える位置まで動かす
+  const top = $("summary").getBoundingClientRect().top + window.scrollY - document.querySelector(".search").offsetHeight - 16;
+  window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+});
 renderTray();
 renderStart();
 saveMylist();
