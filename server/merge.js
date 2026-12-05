@@ -57,6 +57,8 @@ export function sortResults(items, sort) {
     sources: (a, b) => b.sources.length - a.sources.length || rating(b) - rating(a),
     // 予算が安い順：ホットペッパーの予算区分の上限で比べ、予算が分からない店は最後
     budget: (a, b) => (a.hotpepper?.budgetMax ?? Infinity) - (b.hotpepper?.budgetMax ?? Infinity),
+    // 予算が高い順（接待で高い店から見たい。B-006）：区分の上限が高い順、同じなら下限が高い順。予算が分からない店は最後
+    budget_desc: (a, b) => (b.hotpepper?.budgetMax ?? -1) - (a.hotpepper?.budgetMax ?? -1) || (b.hotpepper?.budgetMin ?? -1) - (a.hotpepper?.budgetMin ?? -1),
   }[sort] ?? (() => 0); // recommend：各サイトが返した順（ホットペッパーのおすすめ順）
   return [...items].sort(by);
 }

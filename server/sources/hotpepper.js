@@ -38,6 +38,14 @@ export const BUDGET_MAX = {
   B004: 7000, B005: 10000, B006: 15000,
 };
 
+// 予算コード → その区分の下限（円）。「8,000円〜」のような予算の下限で、区分の下限がその金額を超える店だけ残すのに使う（B-006）
+export const BUDGET_MIN = {
+  B009: 0, B010: 501, B011: 1001, B001: 1501, B002: 2001, B003: 3001, B008: 4001,
+  B015: 5001, B016: 6001, B017: 7001, B018: 8001, B019: 9001, B020: 10001, B021: 12001,
+  B012: 15001, B013: 20001, B014: 30001,
+  B004: 5001, B005: 7001, B006: 10001,
+};
+
 // 店舗ID の形式（ホットペッパーは J + 数字。デモデータは demo-hp-数字）。これ以外は受け付けない
 export const SHOP_ID = /^(J\d{6,12}|demo-hp-\d{1,2})$/;
 
@@ -108,6 +116,7 @@ function toEntry(s) {
       budget: s.budget?.name || null,
       budgetAverage: s.budget?.average || null,
       budgetMax: BUDGET_MAX[s.budget?.code] ?? null,
+      budgetMin: BUDGET_MIN[s.budget?.code] ?? null,
       catch: s.catch || null,
       access: s.mobile_access || s.access || null,
       open: s.open || null,

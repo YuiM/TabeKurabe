@@ -62,6 +62,7 @@ export function parseQuery(searchParams) {
     filters: (searchParams.get("filters") ?? "").split(",").filter(Boolean),
     ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
     budgetMax: num("budget_max"),
+    budgetMin: num("budget_min"),
     openNow: searchParams.get("open_now") === "1",
     at: searchParams.get("at") || null, // この日時（日本時間）の営業状態で判定する。なければ今
     page: num("page") ?? 1,
@@ -72,6 +73,8 @@ export function parseQuery(searchParams) {
   if (!(Number.isInteger(q.page) && q.page >= 1 && q.page <= 10)) return { error: "page が不正です" };
   if (q.at !== null && !isJstDateTime(q.at)) return { error: "at は 2026-12-18T19:00 の形で指定してください" };
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
+  if (q.budgetMin !== null && !(q.budgetMin >= 500 && q.budgetMin <= 100000)) return { error: "budget_min が不正です" };
+  if (q.budgetMin !== null && q.budgetMax !== null && q.budgetMin >= q.budgetMax) return { error: "budget_min は budget_max より小さくしてください" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
   if (q.genre !== null && !Object.hasOwn(GENRES, q.genre)) return { error: "genre が不正です" };
   if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
@@ -132,6 +135,8 @@ export function createApp({
     if (q.filters.length || q.openNow || q.genre) results = results.filter((r) => r.hotpepper);
     // 予算の上限：予算区分の上限がその金額以下の店だけ残す（予算が不明な店は外す）
     if (q.budgetMax) results = results.filter((r) => r.hotpepper?.budgetMax != null && r.hotpepper.budgetMax <= q.budgetMax);
+    // 予算の下限：予算区分の下限がその金額を超える店だけ残す（「8,000円〜」なら 8,001円〜の区分。予算が不明な店は外す。B-006）
+    if (q.budgetMin) results = results.filter((r) => r.hotpepper?.budgetMin != null && r.hotpepper.budgetMin > q.budgetMin);
     // 共有リンク（ids 指定）のときは、指定された順に並べる
     results = q.ids.length
       ? q.ids.map((id) => results.find((r) => r.id === id)).filter(Boolean)

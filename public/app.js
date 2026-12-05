@@ -430,10 +430,11 @@ function showSkeleton() {
 // 0件のとき：次にできることを出す
 function emptyState() {
   const actions = [];
-  if (activeFilters.size || $("budget").value || $("party").value || $("when").value || $("genre").value) {
+  if (activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("when").value || $("genre").value) {
     actions.push(el("button", { type: "button", className: "chip", textContent: "条件をすべて外す", onclick: () => {
       activeFilters.clear();
       $("budget").value = "";
+      $("budget-min").value = "";
       $("party").value = "";
       $("genre").value = "";
       $("when").value = "";
@@ -1139,6 +1140,7 @@ function buildParams() {
   const at = currentAt();
   if (at) params.set("at", at);
   if ($("budget").value) params.set("budget_max", $("budget").value);
+  if ($("budget-min").value) params.set("budget_min", $("budget-min").value);
   if ($("party").value) params.set("party", $("party").value);
   return params;
 }
@@ -1157,6 +1159,7 @@ function summaryText(data, count) {
 function searchUrlParams(keyword) {
   const u = new URLSearchParams({ q: keyword });
   for (const id of ["budget", "party", "genre"]) if ($(id).value) u.set(id, $(id).value);
+  if ($("budget-min").value) u.set("budget_min", $("budget-min").value);
   const when = $("when").value === "custom" ? $("when-custom").value : $("when").value;
   if (when) u.set("when", when);
   if (activeFilters.size) u.set("f", [...activeFilters].join(","));
@@ -1168,6 +1171,8 @@ function searchUrlParams(keyword) {
 function restoreSearchConditions(qs) {
   const pick = (id, v) => { if (v && [...$(id).options].some((o) => o.value === v && !o.disabled)) $(id).value = v; };
   for (const id of ["budget", "party", "genre", "sort"]) pick(id, qs.get(id));
+  pick("budget-min", qs.get("budget_min"));
+  fixBudgetRange();
   const when = qs.get("when") ?? "";
   if (when === "today" || when === "tomorrow") $("when").value = when;
   else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) { $("when").value = "custom"; $("when-custom").value = when; $("when-custom").hidden = false; }
@@ -1250,7 +1255,7 @@ function setOptionsOpen(open) {
   $("toggle-options").setAttribute("aria-expanded", String(open));
 }
 function updateOptionsCount() {
-  const n = activeFilters.size + ["budget", "party", "when", "genre"].filter((id) => $(id).value).length;
+  const n = activeFilters.size + ["budget", "budget-min", "party", "when", "genre"].filter((id) => $(id).value).length;
   // 日時を指定したら「営業中」チップは「その時間に営業」
   const chip = [...$("filters").children].find((c) => c.dataset.key === OPEN_NOW);
   if (chip) chip.textContent = $("when").value ? "その時間に営業" : "営業中";
@@ -1348,7 +1353,14 @@ $("keyword").addEventListener("input", (e) => {
 });
 $("keyword").addEventListener("compositionend", () => $("keyword").dispatchEvent(new Event("input")));
 $("sort").addEventListener("change", () => $("results").childElementCount && search());
-$("budget").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
+// 下限が上限以上になったら、いま変えなかったほうを外す（サーバーは下限 < 上限だけ受け付ける）
+function fixBudgetRange(changed = "budget-min") {
+  const min = Number($("budget-min").value), max = Number($("budget").value);
+  if (min && max && min >= max) $(changed === "budget" ? "budget-min" : "budget").value = "";
+}
+for (const id of ["budget", "budget-min"]) {
+  $(id).addEventListener("change", () => { fixBudgetRange(id); updateOptionsCount(); if (hasQuery()) search(); });
+}
 $("party").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("genre").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("radius").addEventListener("change", () => { if (anchor) search(); });

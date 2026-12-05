@@ -155,6 +155,35 @@ test("実 API：新しい予算コード（B015〜B021）も上限が分かり�
   assert.equal(ten.results.find((r) => r.id === "J2").hotpepper.budgetMax, 8000);
 });
 
+test("予算の下限と「予算が高い順」：区分の下限が下限を超える店を、高い順に返す（B-006）", async (t) => {
+  const fakeFetch = async () => Response.json({ results: { shop: [
+    { id: "J1", name: "7千円台", lat: "35.66", lng: "139.70", budget: { code: "B017", name: "7001～8000円" } },
+    { id: "J2", name: "4千円台", lat: "35.67", lng: "139.71", budget: { code: "B008", name: "4001～5000円" } },
+    { id: "J3", name: "1万2千円台", lat: "35.68", lng: "139.72", budget: { code: "B021", name: "12001～15000円" } },
+    { id: "J4", name: "8千円台", lat: "35.69", lng: "139.73", budget: { code: "B018", name: "8001～9000円" } },
+    { id: "J5", name: "予算不明", lat: "35.70", lng: "139.74" },
+  ] } });
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const desc = await (await fetch(`${app.base}/api/search?keyword=x&sort=budget_desc`)).json();
+  assert.deepEqual(desc.results.map((r) => r.id), ["J3", "J4", "J1", "J2", "J5"]);
+  // 「8,000円〜」：7,001〜8,000円の区分は含めず、8,001円〜の区分から
+  const min = await (await fetch(`${app.base}/api/search?keyword=x&budget_min=8000&sort=budget_desc`)).json();
+  assert.deepEqual(min.results.map((r) => r.id), ["J3", "J4"]);
+  assert.equal(min.results[0].hotpepper.budgetMin, 12001);
+  const range = await (await fetch(`${app.base}/api/search?keyword=x&budget_min=5000&budget_max=10000`)).json();
+  assert.deepEqual(range.results.map((r) => r.id).sort(), ["J1", "J4"]);
+  assert.equal((await fetch(`${app.base}/api/search?keyword=x&budget_min=10000&budget_max=5000`)).status, 400);
+  assert.equal((await fetch(`${app.base}/api/search?keyword=x&budget_min=10`)).status, 400);
+});
+
+test("デモデータ：予算の下限で高い店だけになる", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("渋谷")}&budget_min=5000`)).json();
+  assert.deepEqual(body.results.map((r) => r.name), ["鮨 みほん"]);
+});
+
 test("地名はエリアの条件にし、残りの語だけでキーワード検索する（福岡で「博多 もつ鍋」）", async (t) => {
   const gourmet = [];
   const areaCalls = [];
