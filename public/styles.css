@@ -240,6 +240,7 @@ footer a { color: inherit; }
   .thumb { width: 84px; height: 84px; }
   /* お店のリンク4つを1行に収め、1店の高さを抑える（B-024）。札の枠で外のサイトだと分かるので ↗ は省く */
   .actions .sites { flex: 1 1 100%; gap: 6px; }
+  .wide-only { display: none; }
   .actions .sites a { flex: 1 1 auto; justify-content: center; padding: 0 8px; }
   .actions .sites a::after { display: none; }
 }
@@ -273,6 +274,7 @@ footer a { color: inherit; }
 .decide { min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); }
 .vote:disabled { cursor: default; opacity: 1; }
 .chip.line { color: #fff; background: #04873a; border-color: #04873a; text-decoration: none; font-weight: 700; }
+.chip.similar { gap: 0; } /* 「近くの」と「似たお店」を続けて読ませる（B-025） */
 /* 受け取った人の「LINEでほかの人にも送る」は普通の札。文字が大きいときは折り返す（B-022） */
 #line-share { text-decoration: none; white-space: normal; }
 .facts .party { font-weight: 700; color: var(--accent); }
@@ -394,6 +396,7 @@ a.route { color: var(--open); }
 /* 投票を受け取った人への「やること」（B-007） */
 .poll-howto { margin: 0; padding: 8px 14px; background: var(--accent-soft); color: var(--text); font-size: .88rem; line-height: 1.6; border-bottom: 1px solid var(--line); }
 .poll-howto[hidden] { display: none; }
+.poll-howto .step { display: inline-block; margin-right: 1em; }
 
 /* ---- 判子：朱の丸枠・明朝・少し傾ける。「いちばん」「決まった」の印だけに使う（docs/design.md） ---- */
 .compare td.best::after, .compare td.chosen .vote::after, .decided::before, .date-head .stamp {
