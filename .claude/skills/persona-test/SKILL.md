@@ -29,6 +29,8 @@ description: 食べくらべを5人のペルソナ（docs/personas.md）にな�
 - 各シナリオで、スクリーンショットを要所だけ撮る（全部は撮らない）。コンソールエラーも見る
 - 時間がかかりすぎるとき（1人 10 分以上）は、そのこと自体を指摘として記録する
 - iPhone 固有の動き（キーボード・拡大）が気になったら `ios-check` スキルでシミュレーターでも見る
+- P5 は iPhone の設定で文字を大きくしている。ブラウザの 150% とは別に、ときどきシミュレーターでも見る：
+  `xcrun simctl ui <端末> content_size extra-extra-large` にして Safari で開き、終わったら `content_size large` に戻す（B-031）
 - 終わったら P5 の文字の大きさと viewport を戻す（resize_window の desktop）
 
 ## 3. 記録（docs/user-tests/YYYY-MM-DD.md）
