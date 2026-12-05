@@ -10,7 +10,7 @@
   --gothic: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
   --mincho: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "BIZ UDPMincho", "Noto Serif JP", serif;
   /* 画面幅に合わせて変わる文字の大きさ。rem を含めて、ユーザーの文字サイズ設定にも従う */
-  --fs-logo: clamp(1.4rem, 1.1rem + 1.4vw, 2.1rem);
+  --fs-logo: min(clamp(1.4rem, 1.1rem + 1.4vw, 2.1rem), 44px); /* 文字をとても大きくしても暖簾が画面を占めないよう上限（B-032） */
   --fs-shop: clamp(1.02rem, .96rem + .3vw, 1.2rem);
   --fs-sheet: clamp(1.15rem, 1.05rem + .5vw, 1.4rem);
 }
@@ -103,6 +103,7 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 }
 /* 条件の欄を開いている間は上に貼り付けない（貼り付くと結果や地図がほとんど見えない）。PC でも地図の上半分を隠していた（B-030） */
 .search:has(#options:not([hidden])) { position: static; }
+.search.no-stick { position: static; }
 .hint { color: var(--muted); font-size: .85rem; margin: 16px 0 6px; }
 
 /* ---- 結果の見出し ---- */
@@ -126,7 +127,7 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 
 /* ---- 結果のカード ---- */
 .results[hidden] { display: none; }
-.results { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; }
+.results { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; container-type: inline-size; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: grid; grid-template-columns: 96px 1fr; gap: 10px 12px; box-shadow: var(--shadow); }
 .thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; background: var(--soft); }
 .thumb.empty { display: grid; place-items: center; font-size: 2rem; }
@@ -258,6 +259,12 @@ footer a { color: inherit; }
   .card { grid-template-columns: 120px 1fr; }
   .thumb { width: 120px; height: 120px; }
   .map { height: min(75vh, 720px); }
+}
+/* 文字がとても大きく、一覧の幅が文字14個分もないときは、写真を上に置いて文字の列を広く使う（B-032）。
+   スマホ幅のルールより後に置く（同じ強さのセレクタは後ろが勝つ） */
+@container (max-width: 14em) {
+  .card { grid-template-columns: 1fr; }
+  .card .thumb { width: 100%; height: 120px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

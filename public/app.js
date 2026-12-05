@@ -1311,6 +1311,15 @@ function refreshSortOptions() {
 
 const hasQuery = () => $("results").childElementCount || $("keyword").value.trim() || position || anchor;
 
+// 文字がとても大きい（iPhone のアクセシビリティの文字サイズなど）と、上に貼り付く検索欄が画面の多くを隠す。
+// 画面の高さの 1/5 を超えたら貼り付けない（B-033）
+{
+  const box = $("search");
+  const fitSticky = () => box.classList.toggle("no-stick", box.offsetHeight > innerHeight / 5);
+  new ResizeObserver(fitSticky).observe(box);
+  addEventListener("resize", fitSticky);
+}
+
 const ready = api("/api/health").then((h) => {
   enabled = new Set(h.sources);
   filterLabels = h.filters ?? {};
