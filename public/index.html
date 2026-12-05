@@ -44,9 +44,21 @@
               <option value="3000">3km</option>
             </select>
           </label>
-          <label>予算
-            <select id="budget">
-              <option value="">指定なし</option>
+          <!-- 予算は下限と上限（接待で高い店に絞りたい。B-006） -->
+          <span class="budget-range" role="group" aria-labelledby="budget-label"><span id="budget-label">予算</span>
+            <select id="budget-min" aria-label="予算の下限">
+              <option value="">下限なし</option>
+              <option value="2000">2,000円〜</option>
+              <option value="3000">3,000円〜</option>
+              <option value="4000">4,000円〜</option>
+              <option value="5000">5,000円〜</option>
+              <option value="6000">6,000円〜</option>
+              <option value="8000">8,000円〜</option>
+              <option value="10000">10,000円〜</option>
+              <option value="15000">15,000円〜</option>
+            </select>
+            <select id="budget" aria-label="予算の上限">
+              <option value="">上限なし</option>
               <option value="1000">〜1,000円</option>
               <option value="2000">〜2,000円</option>
               <option value="3000">〜3,000円</option>
@@ -54,8 +66,10 @@
               <option value="5000">〜5,000円</option>
               <option value="7000">〜7,000円</option>
               <option value="10000">〜10,000円</option>
+              <option value="15000">〜15,000円</option>
+              <option value="20000">〜20,000円</option>
             </select>
-          </label>
+          </span>
           <label>ジャンル
             <select id="genre">
               <option value="">指定なし</option>
@@ -90,6 +104,7 @@
               <option value="sources" data-needs="google">掲載サイトが多い順</option>
               <option value="distance" data-needs="location">近い順</option>
               <option value="budget">予算が安い順</option>
+              <option value="budget_desc">予算が高い順</option>
             </select>
           </label>
         </div>

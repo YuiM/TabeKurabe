@@ -21,9 +21,10 @@ paths:
         - { name: lat, in: query, schema: { type: number }, example: 35.6595 }
         - { name: lng, in: query, schema: { type: number }, example: 139.7005 }
         - { name: radius, in: query, schema: { type: integer, minimum: 1, maximum: 50000 }, example: 1000 }
-        - { name: sort, in: query, schema: { type: string, enum: [recommend, rating, sources, distance, budget] }, example: recommend }
+        - { name: sort, in: query, schema: { type: string, enum: [recommend, rating, sources, distance, budget, budget_desc] }, example: recommend }
         - { name: filters, in: query, description: カンマ区切りのこだわり条件（private_room・free_drink・non_smoking・card・lunch・midnight・charter・free_food・tatami・horigotatsu・child・english・parking・barrier_free。一覧は /api/health の filters）, schema: { type: string }, example: "private_room,parking" }
-        - { name: budget_max, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 4000 }
+        - { name: budget_max, in: query, description: 予算の上限（予算区分の上限がこの金額以下の店）, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 10000 }
+        - { name: budget_min, in: query, description: 予算の下限（予算区分の下限がこの金額を超える店。budget_max より小さくする）, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 3000 }
         - { name: ids, in: query, description: カンマ区切りの店舗ID（20件まで）, schema: { type: string }, example: demo-hp-0 }
         - { name: open_now, in: query, description: 1 なら営業中の店だけ, schema: { type: string, enum: ["1"] }, example: "1" }
         - { name: party, in: query, description: 宴会の収容人数がこの人数以上の店, schema: { type: integer, minimum: 2, maximum: 200 }, example: 10 }
