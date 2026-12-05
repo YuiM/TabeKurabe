@@ -27,6 +27,11 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* iPhone の「文字サイズ」設定（さらに大きな文字）に合わせる。Safari は指定しないと設定を Web ページに反映しない（B-031）。
+   Mac の Safari では 13px に縮むので、iPhone・iPad だけ（-webkit-touch-callout があるのは iOS だけ） */
+@supports (-webkit-touch-callout: none) and (font: -apple-system-body) {
+  html { font: -apple-system-body; }
+}
 body { margin: 0; font-family: var(--gothic); background: var(--bg); color: var(--text); line-height: 1.55; font-size: clamp(1rem, .97rem + .15vw, 1.0625rem); }
 /* 見出し：明朝・約物を詰める（palt）・少し字間をあける */
 h1, .sheet h2, .compare-head h2, .decided > span { font-family: var(--mincho); font-feature-settings: "palt"; letter-spacing: .04em; }
