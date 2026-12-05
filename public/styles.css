@@ -203,7 +203,7 @@ footer a { color: inherit; }
 .compare { width: min(960px, calc(100% - 16px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); }
 .compare::backdrop, .sheet::backdrop { background: rgb(0 0 0 / .45); }
 .compare-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
-.compare-head h2 { margin: 0 auto 0 0; font-size: var(--fs-sheet); font-weight: 600; }
+.compare-head h2 { margin: 0 auto 0 0; font-size: var(--fs-sheet); font-weight: 600; min-width: 0; text-wrap: balance; word-break: auto-phrase; } /* 長い題は文節で、行の長さをそろえて折り返す（B-023） */
 .compare-scroll { overflow-x: auto; }
 .compare table { border-collapse: collapse; font-size: .85rem; min-width: 100%; }
 .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; min-width: 132px; max-width: 200px; }
@@ -238,6 +238,10 @@ footer a { color: inherit; }
   .tagline { display: none; }
   .card { grid-template-columns: 84px 1fr; padding: 12px 10px 10px; }
   .thumb { width: 84px; height: 84px; }
+  /* お店のリンク4つを1行に収め、1店の高さを抑える（B-024）。札の枠で外のサイトだと分かるので ↗ は省く */
+  .actions .sites { flex: 1 1 100%; gap: 6px; }
+  .actions .sites a { flex: 1 1 auto; justify-content: center; padding: 0 8px; }
+  .actions .sites a::after { display: none; }
 }
 /* パソコン：横幅を使い、結果を2列に */
 @media (min-width: 1000px) {
