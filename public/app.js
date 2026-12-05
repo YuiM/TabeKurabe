@@ -338,9 +338,10 @@ function card(shop) {
 // 満席・定休日のときの代わりに：この店の近く（500m）で、同じジャンルの店を探す
 function similarButton(shop) {
   if (shop.lat == null || shop.lng == null || !shop.genreCode || anchor?.key === shop.key) return null;
-  return el("button", { type: "button", className: "chip similar", textContent: "近くの似たお店",
+  // スマホ幅では「似たお店」と短くし、候補・保存と1行に収める（候補に入れた前後で行が増減してずれないように。B-025）
+  return el("button", { type: "button", className: "chip similar",
     title: `${shop.name}から500m以内で、同じジャンル（${shop.genre ?? ""}）のお店を探します`,
-    onclick: () => findSimilar(shop) });
+    onclick: () => findSimilar(shop) }, el("span", { className: "wide-only", textContent: "近くの" }), "似たお店");
 }
 
 function findSimilar(shop) {
@@ -639,8 +640,9 @@ function renderVoter(poll) {
   // 受け取った人が何をすればいいか（B-007）。決まる前で、まだお店に投票していない間だけ出す
   const steps = ["名前を入れる", poll.dates?.length && "日程に ○△× で答える", "行きたいお店の「ここがいい」を押す"].filter(Boolean);
   $("poll-howto").hidden = Boolean(decision || poll.myVote);
-  $("poll-howto").textContent = (poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : "やること：")
-    + steps.map((t, i) => `${"①②③"[i]} ${t}`).join("　");
+  // 手順ごとに1かたまりにし、「答え / る」のように手順の途中で折り返さない（B-026）
+  $("poll-howto").replaceChildren(poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : "やること：",
+    ...steps.map((t, i) => el("span", { className: "step", textContent: `${"①②③"[i]} ${t}` })));
   $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(pollMessage(poll))}`;
   // 送るのは幹事の役目。受け取った人には目立たせず、何のボタンか分かる言葉にする（B-022）
   $("line-share").classList.toggle("line", Boolean(poll.isOwner));
