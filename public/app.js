@@ -1036,11 +1036,14 @@ let lastResults = [];
 let view = "list";
 let map = null, markerLayer = null, hereLayer = null;
 const markers = new Map(); // shop.key → 地図上のマーカー
+// 店の印：地図の赤い記号に紛れないよう、候補でない店は藍・候補は朱の塗りに白い縁。大きめにして押しやすく（B-029）
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const markerRadius = (picked) => (picked ? 12 : 10);
 const markerStyle = (picked) => ({
-  radius: picked ? 9 : 7, weight: 2, color: "#8f2a20", fillColor: picked ? "#b7372b" : "#f0b3a6", fillOpacity: 0.9,
+  radius: markerRadius(picked), weight: 3, color: cssVar("--card"), fillColor: cssVar(picked ? "--accent" : "--ai"), fillOpacity: 1,
 });
 function restyleMarkers() {
-  for (const [key, m] of markers) { const p = shortlist.has(key); m.setStyle(markerStyle(p)); m.setRadius(p ? 9 : 7); if (p) m.bringToFront(); }
+  for (const [key, m] of markers) { const p = shortlist.has(key); m.setStyle(markerStyle(p)); m.setRadius(markerRadius(p)); if (p) m.bringToFront(); }
 }
 
 function showResults(results, { append = false } = {}) {
