@@ -95,9 +95,9 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 .options-done { display: none; width: 100%; margin-top: 12px; }
 @media (max-width: 700px) {
   .options-done { display: block; }
-  /* 条件の欄を開いている間は上に貼り付けない（貼り付くと結果がほとんど見えない） */
-  .search:has(#options:not([hidden])) { position: static; }
 }
+/* 条件の欄を開いている間は上に貼り付けない（貼り付くと結果や地図がほとんど見えない）。PC でも地図の上半分を隠していた（B-030） */
+.search:has(#options:not([hidden])) { position: static; }
 .hint { color: var(--muted); font-size: .85rem; margin: 16px 0 6px; }
 
 /* ---- 結果の見出し ---- */
@@ -261,7 +261,7 @@ footer a { color: inherit; }
 [tabindex="-1"]:focus { outline: none; }
 
 /* 地図：まとめたマーカー */
-.leaflet-marker-icon.cluster { display: grid; place-items: center; background: #b7372b; color: #fff; font-weight: 800; font-size: .9rem; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: pointer; }
+.leaflet-marker-icon.cluster { display: grid; place-items: center; background: var(--ai); color: var(--ai-ink); font-weight: 800; font-size: .9rem; border: 3px solid var(--card); border-radius: 50%; box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: pointer; }
 
 /* 投票：決定 */
 .decided { margin: 0; padding: 12px 14px; background: var(--accent-soft); border-bottom: 1px solid var(--line); }
@@ -377,9 +377,10 @@ a.route { color: var(--open); }
 .file-chip:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .visit-fields { display: grid; gap: 10px; margin: 0 0 12px; }
 .visit-fields[hidden] { display: none; }
-.stars-input { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; }
+/* なし・★1〜★5 を同じ幅にそろえ、ふつうの文字では1行に収める（B-028） */
+.stars-input { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(44px, 2.75rem), 1fr)); gap: 6px; border: 0; padding: 0; margin: 0; }
 .stars-input legend { font-size: .9rem; font-weight: 600; margin-bottom: 4px; padding: 0; }
-.sheet .stars-input label { display: inline-flex; align-items: center; gap: 0; min-height: max(44px, 2.75rem); padding: 0 12px; border: 1.5px solid var(--line); border-radius: var(--r-sm); font-weight: 700; cursor: pointer; }
+.sheet .stars-input label { display: inline-flex; align-items: center; justify-content: center; gap: 0; min-height: max(44px, 2.75rem); padding: 0 2px; border: 1.5px solid var(--line); border-radius: var(--r-sm); font-weight: 700; cursor: pointer; }
 .stars-input label:has(input:checked) { border-color: var(--star); background: var(--accent-soft); color: var(--star); }
 .stars-input input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .stars-input label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -392,7 +393,7 @@ a.route { color: var(--open); }
 /* キーボードが開いている間（app.js が visualViewport から kb-open を付ける）は、ダイアログを見えている範囲に収める */
 .kb-open dialog[open] { margin: calc(var(--vv-top, 0px) + 8px) auto auto; max-height: calc(var(--vv-h, 100dvh) - 16px); overflow-y: auto; }
 /* ダイアログの「作成する」「保存」などの行は、中身が長くてスクロールするとき（キーボードが開いた・文字が大きい）も下に残す（B-020） */
-.sheet form > .row.end { position: sticky; bottom: 0; margin: 0 -18px -18px; padding: 10px 18px 18px; background: var(--card); border-top: 1px solid var(--line); z-index: 1; }
+.sheet form > .row.end { position: sticky; bottom: -18px; /* ダイアログの余白（18px）の分。0 だと帯が上の欄に 18px かぶる（B-027） */ margin: 0 -18px -18px; padding: 10px 18px 18px; background: var(--card); border-top: 1px solid var(--line); z-index: 1; }
 /* 投票を受け取った人への「やること」（B-007） */
 .poll-howto { margin: 0; padding: 8px 14px; background: var(--accent-soft); color: var(--text); font-size: .88rem; line-height: 1.6; border-bottom: 1px solid var(--line); }
 .poll-howto[hidden] { display: none; }
