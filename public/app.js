@@ -678,7 +678,8 @@ async function castVote(poll, shopId, shops) {
 }
 
 async function decideShop(poll, shopId, shops) {
-  if (shopId && !window.confirm("このお店に決定しますか？（決定すると投票は締め切られます）")) return;
+  const name = shops.find((s) => s.id === shopId)?.name;
+  if (shopId && !window.confirm(`${name ? `「${name}」` : "このお店"}に決定しますか？（決定すると投票は締め切られます）`)) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, shopId } });
     openCompare(shops, { title: currentPoll.title, shared: true, poll: currentPoll });
@@ -710,7 +711,7 @@ function renderPollExtras(poll) {
     box.replaceChildren(extra.length
       ? el("button", { type: "button", className: "chip", textContent: `＋ 候補の${extra.length}店を投票に追加`,
         title: extra.map((s) => s.name).join("、"), onclick: () => addShops(poll, extra) })
-      : el("p", { className: "hint", textContent: "お店を足すときは、閉じて検索し「＋ 候補に入れる」を押してから、上の「投票を開く」で戻ってください（6店まで）" }));
+      : el("p", { className: "hint", textContent: "お店を足す：検索 →「＋ 候補に入れる」→「投票を開く」（6店まで）" }));
   }
   $("comments").hidden = !poll;
   if (!poll) return;
@@ -762,7 +763,7 @@ function openSplit(poll) {
   // 人数の目安：投票した人・決まった日に○△の人・ひとことの人（名前で数える）
   const day = poll.schedule?.find((d) => d.date === poll.decidedDate);
   const names = new Set([...poll.voters.map((v) => v.name), ...(day ? [...day.yes, ...day.maybe] : []), ...poll.comments.map((c) => c.name)]);
-  if (!$("split-people").value) $("split-people").value = String(Math.max(1, names.size));
+  if (!$("split-people").value && names.size > 1) $("split-people").value = String(names.size);
   renderSplit();
   $("split-dialog").showModal();
   $("split-title").focus();
@@ -820,7 +821,7 @@ function renderSchedule(poll) {
       el("div", { className: "date-head" },
         el("strong", { textContent: fmtDate(d.date) }),
         !closed && d.best && el("span", { className: "best", textContent: "いちばん都合がよい" }),
-        isChosen && el("span", { className: "best", textContent: "決定" }),
+        isChosen && el("span", { className: "stamp", textContent: "決定" }),
         el("span", { className: "counts", textContent: `○${d.yes.length} △${d.maybe.length} ×${d.no.length}` })),
       el("div", { className: "date-actions" },
         el("div", { className: "marks", role: "group", ariaLabel: `${fmtDate(d.date)} のあなたの都合` }, choose),
@@ -903,7 +904,7 @@ async function loadPoll(id, { justCreated = false } = {}) {
     openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
     // 比較表を閉じても投票に戻れるように
     showPollNotice();
-    if (justCreated) toast("投票ページを作りました。「LINEで送る」（または「共有」）でみんなに送ってください");
+    if (justCreated) toast("投票ページを作りました。「LINEで送る」でみんなに送ってください");
   } catch (e) {
     $("summary").textContent = e.message;
   }
@@ -943,7 +944,12 @@ function addDateInput(value) {
     value = new Date(base.getTime() + 9 * 3600000).toISOString().slice(0, 16);
   }
   const input = el("input", { type: "datetime-local", value, step: 900, ariaLabel: "日程の候補" });
-  const row = el("div", { className: "date-row" }, input,
+  // datetime-local は曜日を出さないので、横に「(金)」を出す（B-018）
+  const dow = el("span", { className: "dow", ariaHidden: "true" });
+  const showDow = () => { dow.textContent = /^\d{4}-\d{2}-\d{2}/.test(input.value) ? `(${"日月火水木金土"[new Date(`${input.value.slice(0, 10)}T12:00:00+09:00`).getUTCDay()]})` : ""; };
+  for (const type of ["input", "change"]) input.addEventListener(type, showDow);
+  showDow();
+  const row = el("div", { className: "date-row" }, input, dow,
     el("button", { type: "button", className: "chip", textContent: "✕", ariaLabel: "この日程を消す", onclick: () => row.remove() }));
   $("date-inputs").append(row);
 }
@@ -1147,6 +1153,33 @@ function summaryText(data, count) {
   return `${where}${genre}${count}店${via}${when}`;
 }
 
+// URL に残す検索の条件（q=キーワード・budget・party・genre・when・f=こだわり・sort）。既定のままの条件は書かない
+function searchUrlParams(keyword) {
+  const u = new URLSearchParams({ q: keyword });
+  for (const id of ["budget", "party", "genre"]) if ($(id).value) u.set(id, $(id).value);
+  const when = $("when").value === "custom" ? $("when-custom").value : $("when").value;
+  if (when) u.set("when", when);
+  if (activeFilters.size) u.set("f", [...activeFilters].join(","));
+  if ($("sort").value !== "recommend") u.set("sort", $("sort").value);
+  return u;
+}
+
+// URL の条件を画面に戻す。選択肢にない値（古いリンク・書き換えられた URL）は無視する
+function restoreSearchConditions(qs) {
+  const pick = (id, v) => { if (v && [...$(id).options].some((o) => o.value === v && !o.disabled)) $(id).value = v; };
+  for (const id of ["budget", "party", "genre", "sort"]) pick(id, qs.get(id));
+  const when = qs.get("when") ?? "";
+  if (when === "today" || when === "tomorrow") $("when").value = when;
+  else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) { $("when").value = "custom"; $("when-custom").value = when; $("when-custom").hidden = false; }
+  const keys = new Set((qs.get("f") ?? "").split(",").slice(0, 20));
+  for (const chip of $("filters").children) {
+    if (!keys.has(chip.dataset.key)) continue;
+    activeFilters.add(chip.dataset.key);
+    chip.setAttribute("aria-pressed", "true");
+  }
+  updateOptionsCount();
+}
+
 // 「いつ行く？」の選択 → 日本時間の「2026-12-05T19:00」。今なら null
 function currentAt() {
   const v = $("when").value;
@@ -1166,10 +1199,10 @@ async function search({ more = false, collapse = false } = {}) {
     currentParams.delete("page");
     hideStart();
     rememberSearch(params.get("keyword"));
-    // 再読み込みや共有で同じ検索を開けるよう、キーワードを URL に残す（現在地は個人情報なので残さない）
+    // 再読み込みや共有で同じ検索を開けるよう、キーワードと条件を URL に残す（現在地は個人情報なので残さない。B-005）
     if (!new URLSearchParams(location.search).get("poll")) {
       const kw = params.get("keyword");
-      history.replaceState(null, "", kw && !position && !anchor ? `/?q=${encodeURIComponent(kw)}` : "/");
+      history.replaceState(null, "", kw && !position && !anchor ? `/?${searchUrlParams(kw)}` : "/");
     }
     // スマホでは検索したら条件を畳み、結果を広く見せる（条件チップを続けて選んでいる間は畳まない）
     if (collapse && narrow.matches) setOptionsOpen(false);
@@ -1407,7 +1440,10 @@ updateOptionsCount();
 const qs = new URLSearchParams(location.search);
 if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
 else if (qs.get("ids")) ready.then(() => loadShared(qs.get("ids")));
-else if (qs.get("q")) { $("keyword").value = qs.get("q").slice(0, 100); ready.then(() => search({ collapse: true })); }
+else if (qs.get("q")) {
+  $("keyword").value = qs.get("q").slice(0, 100);
+  ready.then(() => { restoreSearchConditions(qs); search({ collapse: true }); });
+}
 
 // ホーム画面に追加して使えるように（PWA）。電波が弱いときも画面を開ける
 if ("serviceWorker" in navigator) {
