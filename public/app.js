@@ -642,7 +642,9 @@ function renderVoter(poll) {
   $("poll-howto").textContent = (poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : "やること：")
     + steps.map((t, i) => `${"①②③"[i]} ${t}`).join("　");
   $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(pollMessage(poll))}`;
-  $("line-share").textContent = decision ? "LINEで案内" : "LINEで送る";
+  // 送るのは幹事の役目。受け取った人には目立たせず、何のボタンか分かる言葉にする（B-022）
+  $("line-share").classList.toggle("line", Boolean(poll.isOwner));
+  $("line-share").textContent = poll.isOwner ? (decision ? "LINEで案内" : "LINEで送る") : "LINEでほかの人にも送る";
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
   $("poll-info").textContent = `${poll.voters.length}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
 }
@@ -782,11 +784,26 @@ function splitInputs() {
   return { total: Number($("split-total").value), people: Number($("split-people").value), unit: Number($("split-unit").value) };
 }
 
+// 決まったお店の予算（1人あたり）からお会計の目安を出す。ホットペッパーの予算は区分（4,001〜5,000円など）なので幅で出す（B-012）
+function billEstimate(shop, people) {
+  const hp = shop?.hotpepper;
+  const max = hp?.budgetMax;
+  if (!Number.isFinite(max) || max <= 0) return null;
+  const min = Number.isFinite(hp.budgetMin) && hp.budgetMin > 0 ? hp.budgetMin - 1 : null; // 4,001 → 4,000円 と丸めて見せる
+  const per = min ? `${yen(min)}〜${yen(max)}` : `〜${yen(max)}`;
+  if (!(Number.isInteger(people) && people >= 1)) return `お店の予算は1人 ${per}です。人数を入れると、お会計の目安を出します`;
+  return `お会計の目安：${min ? `${yen(min * people)}〜` : "〜"}${yen(max * people)}（1人 ${per} × ${people}人）`;
+}
+
 function renderSplit() {
   const { total, people, unit } = splitInputs();
   const r = splitBill(total, people, unit);
   $("split-copy").disabled = !r;
-  if (!r) { $("split-result").replaceChildren("お会計と人数を入れてください"); return; }
+  if (!r) {
+    const estimate = !total && billEstimate(decisionText(splitPoll)?.chosen, people);
+    $("split-result").replaceChildren(...[el("p", { textContent: people >= 1 && !total ? "お会計を入れてください" : "お会計と人数を入れてください" }), estimate && el("p", { className: "hint", textContent: estimate })].filter(Boolean));
+    return;
+  }
   const lines = [el("p", {}, "1人 ", el("strong", { textContent: yen(r.up) }), r.extra ? `（${yen(r.extra)}多く集まります）` : "")];
   if (people > 1 && r.extra && r.down > 0) lines.push(el("p", { className: "hint", textContent: `または 1人 ${yen(r.down)}、幹事が ${yen(r.organizer)}` }));
   $("split-result").replaceChildren(...lines);

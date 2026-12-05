@@ -269,6 +269,8 @@ footer a { color: inherit; }
 .decide { min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); }
 .vote:disabled { cursor: default; opacity: 1; }
 .chip.line { color: #fff; background: #04873a; border-color: #04873a; text-decoration: none; font-weight: 700; }
+/* 受け取った人の「LINEでほかの人にも送る」は普通の札。文字が大きいときは折り返す（B-022） */
+#line-share { text-decoration: none; white-space: normal; }
 .facts .party { font-weight: 700; color: var(--accent); }
 a.route { color: var(--open); }
 .map-popup a.route { color: #15803d; }
