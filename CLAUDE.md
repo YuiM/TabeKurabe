@@ -37,4 +37,5 @@
 ```bash
 npm start          # http://localhost:3100（.env に HOTPEPPER_API_KEY がなければデモデータ）
 npm test           # node:test
+npm run -s check   # テスト・Semgrep・sw.js の VERSION をまとめて確かめ、結果だけを数行で出す
 ```
