@@ -87,7 +87,7 @@ function rangesOn(schedule, jstDate) {
 }
 
 // state: open（営業中）/ later（今日このあと開く）/ ended（今日は終了）/ closed（今日は休み）/ unknown
-// future: 日時を指定して調べるとき（「本日」ではなく「定休日」「営業時間外」と言う）
+// future: 日時を指定して調べるとき（「営業中」「本日」ではなく「営業時間内」「定休日」「営業時間外」と言う）
 export function openStatus(openText, closeText, now = Date.now(), { future = false } = {}) {
   const schedule = parseHours(openText);
   if (!schedule) return { state: "unknown", label: null, today: null };
@@ -100,10 +100,10 @@ export function openStatus(openText, closeText, now = Date.now(), { future = fal
 
   // 前日から深夜まで続いている営業
   for (const [s, e] of yesterday) {
-    if (e > 1440 && minute + 1440 >= s && minute + 1440 < e) return { state: "open", label: `営業中・${fmt(e - 1440)}まで`, today: todayText };
+    if (e > 1440 && minute + 1440 >= s && minute + 1440 < e) return { state: "open", label: `${future ? "営業時間内" : "営業中"}・${fmt(e - 1440)}まで`, today: todayText };
   }
   for (const [s, e] of today) {
-    if (minute >= s && minute < e) return { state: "open", label: `営業中・${fmt(e)}まで`, today: todayText };
+    if (minute >= s && minute < e) return { state: "open", label: `${future ? "営業時間内" : "営業中"}・${fmt(e)}まで`, today: todayText };
   }
   const next = today.map(([s]) => s).filter((s) => s > minute).sort((a, b) => a - b)[0];
   if (next !== undefined) return { state: "later", label: `${fmt(next)}から`, today: todayText };

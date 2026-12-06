@@ -365,7 +365,7 @@ test("日時を指定して探す：その日時の営業状態で判定し、�
   // 土曜 19:00
   const sat = await (await fetch(`${app.base}/api/search?keyword=x&at=2026-12-05T19:00`)).json();
   assert.equal(sat.at, "2026-12-05T19:00");
-  assert.deepEqual(sat.results.map((r) => r.hours.label), ["営業中・23:00まで", "営業時間外"]);
+  assert.deepEqual(sat.results.map((r) => r.hours.label), ["営業時間内・23:00まで", "営業時間外"]);
   const satOpen = await (await fetch(`${app.base}/api/search?keyword=x&at=2026-12-05T19:00&open_now=1`)).json();
   assert.deepEqual(satOpen.results.map((r) => r.name), ["夜の店"]);
   // 日曜は夜の店が定休日（「本日定休」ではなく「定休日」）

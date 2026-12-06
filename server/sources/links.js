@@ -22,7 +22,14 @@ const BRANCH = /^(?!.*(商店|飯店|酒店|専門店|料理店|名店)$).+店$/
 const PLACE = /^.{2,}(前|駅|口|通り|周辺|近く)$/;
 const ASCII = /^[\x20-\x7e]+$/;
 
-// 食べログの検索は「店名にその文字列を含む」で絞り込むため、店名の核になる語だけを使う
+// 英語の業態語（「kitchen&drinks」「Bar and Grill」など）。店名として使わない
+const GENERIC_EN = /^(the|and|bar|grill|kitchen|drinks?|dining|bistro|cafe|café|restaurant|izakaya)$/i;
+const KANA = /^[\p{Script=Katakana}ー・･]+$/u;
+const script = (t) => (ASCII.test(t) ? "en" : KANA.test(t) ? "kana" : "ja");
+
+// 食べログの検索は「店名にその文字列を含む」で絞り込むため、店名の核になる語だけを使う。
+// 空白で区切った語は「すべてを含む」で探すので、カタカナ・英字で続く店名（「オザミ トーキョー」）はまとめて使う。
+// 食べログは英字の店名もカタカナで見つかる（「トーキョー」で「TAKE TOKYO」）ため、英字よりカタカナ・日本語の語を選ぶ
 export function coreName(name = "") {
   const tokens = name.normalize("NFKC")
     .replace(/[【\[(（].*?[】\])）]/g, " ")
@@ -31,15 +38,32 @@ export function coreName(name = "") {
   if (!tokens.length) return name;
   if (tokens.every((t) => ASCII.test(t))) return tokens.join(" "); // 「LE BISTRO AKi」のような英字の店名はそのまま
   const isBranch = (t) => BRANCH.test(t) || PLACE.test(t);
-  const isName = (t) => !GENERIC.test(t) && !PROMO.test(t) && !isBranch(t);
-  // 1. 支店名の直前の語（「はかた商店 志木店」→「はかた商店」）
+  const isGenericEn = (t) => ASCII.test(t) && t.split(/[&+]/).every((w) => !w || GENERIC_EN.test(w));
+  const isName = (t) => !GENERIC.test(t) && !PROMO.test(t) && !isBranch(t) && !isGenericEn(t);
+  // 店名らしい語を、同じ文字の種類（カタカナ・英字）で続くものはひとまとまりにして並べる
+  const phrases = (list) => {
+    const out = [];
+    let prev = null;
+    for (const t of list) {
+      if (!isName(t)) { prev = null; continue; }
+      const kind = script(t);
+      if (prev && prev.kind === kind && kind !== "ja") prev.words.push(t);
+      else out.push(prev = { kind, words: [t] });
+    }
+    return out.map((p) => ({ ...p, text: p.words.join(" "), size: p.words.join("").length }));
+  };
+  const local = (p) => p.kind !== "en";
+  // 1. 支店名の直前の語（「はかた商店 志木店」→「はかた商店」）。英字と日本語の両方があれば日本語
   const branchAt = tokens.findLastIndex((t, i) => i > 0 && isBranch(t));
   if (branchAt > 0) {
-    for (let i = branchAt - 1; i >= 0; i--) if (isName(tokens[i])) return tokens[i];
+    const before = phrases(tokens.slice(0, branchAt));
+    const pick = before.findLast(local) ?? before.at(-1);
+    if (pick) return pick.text;
   }
-  // 2. 支店名がなければ、宣伝文句・業態を除いた語のうち最も長いもの
-  const names = tokens.filter(isName);
-  if (names.length) return names.reduce((a, b) => (b.length > a.length ? b : a));
+  // 2. 支店名がなければ、宣伝文句・業態を除いた語のうち最も長いもの（日本語を先に）
+  const all = phrases(tokens);
+  const pool = all.some(local) ? all.filter(local) : all;
+  if (pool.length) return pool.reduce((a, b) => (b.size > a.size ? b : a)).text;
   return tokens.join(" ");
 }
 

@@ -20,6 +20,9 @@ test("深夜0時をまたぐ営業（翌）と曜日の範囲", () => {
   assert.equal(openStatus(LATE, "", at("2026-12-01T19:00:00")).label, "営業中・翌1:00まで");
   // 火曜 0:30 は、月曜から続いている営業
   assert.equal(openStatus(LATE, "", at("2026-12-01T00:30:00")).label, "営業中・1:00まで");
+  // 日時を指定したとき（投票の日程など）は「営業中」と言わない
+  assert.equal(openStatus(LATE, "", at("2026-12-01T19:00:00"), { future: true }).label, "営業時間内・翌1:00まで");
+  assert.equal(openStatus(LATE, "", at("2026-12-01T00:30:00"), { future: true }).label, "営業時間内・1:00まで");
   // 土曜 2:00 は金曜の営業（翌3:00まで）
   assert.equal(openStatus(LATE, "", at("2026-12-05T02:00:00")).label, "営業中・3:00まで");
 });
