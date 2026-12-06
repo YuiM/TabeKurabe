@@ -331,6 +331,10 @@ a.route { color: var(--open); }
 .date-options { min-inline-size: 0; }
 .date-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; margin-bottom: 6px; }
 .date-row .dow { min-width: 2.2em; color: var(--muted); font-weight: 700; }
+/* 文字がとても大きく、曜日が欄の横に入らないとき：✕ を欄の横に置き、日時は欄の下の1行に。どの欄の日時か分かるよう行の間に線を引く（B-042） */
+.date-row.wrapped { padding-bottom: 8px; border-bottom: 1px dashed var(--line); margin-bottom: 8px; }
+.date-row.wrapped input { flex: 1 1 0; }
+.date-row.wrapped .dow { order: 1; flex: 1 1 100%; font-size: .875em; color: var(--text); }
 .date-row input { flex: 1 1 11em; min-width: 0; font: inherit; min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 .schedule { padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .schedule[hidden] { display: none; }
