@@ -68,6 +68,9 @@ h1 img { width: 1.15em; height: 1.15em; }
 #options[hidden] { display: none; }
 #toggle-options[aria-expanded=true] span[aria-hidden] { display: inline-block; transform: rotate(180deg); }
 .options { margin-top: 10px; font-size: .9rem; color: var(--muted); }
+/* 文字がとても大きいと、長い選択肢（アジア・エスニック料理など）の幅で欄が画面からはみ出す（B-034） */
+.options label { max-width: 100%; }
+.options select { max-width: 100%; }
 input[type=search] { flex: 1 1 200px; min-width: 0; font: inherit; font-size: max(16px, 1rem); min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
 select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); margin-left: 4px; }
 .primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: var(--r-sm); letter-spacing: .04em; min-height: 44px; padding: 8px 18px; font-weight: 700; }
@@ -113,7 +116,7 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 .anchor[hidden] { display: none; }
 .result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
 .summary { color: var(--muted); font-size: .9rem; margin: 0; font-weight: 600; }
-.view-toggle { display: inline-flex; padding: 3px; gap: 2px; background: var(--soft); border-radius: var(--r-sm); }
+.view-toggle { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px; background: var(--soft); border-radius: var(--r-sm); }
 .view-toggle[hidden] { display: none; }
 .view-toggle .chip { border: 0; background: transparent; min-height: 32px; padding: 2px 16px; border-radius: 6px; }
 .view-toggle .chip[aria-pressed=true] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
@@ -206,15 +209,17 @@ footer a { color: inherit; }
 .toast[hidden] { display: none; }
 
 /* ---- 比較表 ---- */
+/* ブラウザ標準の dialog は max-width・max-height が「画面 − 2em」なので、文字がとても大きいと幅が大きく削られる（B-034） */
+.compare, .sheet { max-width: calc(100% - 16px); max-height: calc(100% - 16px); }
 .compare { width: min(960px, calc(100% - 16px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); }
 .compare::backdrop, .sheet::backdrop { background: rgb(0 0 0 / .45); }
-.compare-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
-.compare-head h2 { margin: 0 auto 0 0; font-size: var(--fs-sheet); font-weight: 600; min-width: 0; text-wrap: balance; word-break: auto-phrase; } /* 長い題は文節で、行の長さをそろえて折り返す（B-023） */
+.compare-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
+.compare-head h2 { flex: 1 1 7em; margin: 0 auto 0 0; font-size: var(--fs-sheet); font-weight: 600; min-width: 0; text-wrap: balance; word-break: auto-phrase; } /* 長い題は文節で、行の長さをそろえて折り返す（B-023） */
 .compare-scroll { overflow-x: auto; }
 .compare table { border-collapse: collapse; font-size: .85rem; min-width: 100%; }
-.compare th, .compare td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; min-width: 132px; max-width: 200px; }
+.compare th, .compare td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; min-width: max(132px, 6em); max-width: max(200px, 9em); }
 .compare tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--soft) 50%, transparent); }
-.compare tbody th, .compare .corner { position: sticky; left: 0; background: var(--card); min-width: 64px; width: 64px; color: var(--muted); font-weight: 600; z-index: 1; font-size: .8rem; }
+.compare tbody th, .compare .corner { position: sticky; left: 0; background: var(--card); min-width: max(64px, 3em); width: max(64px, 3em); color: var(--muted); font-weight: 600; z-index: 1; font-size: .8rem; }
 .compare thead th img { display: block; width: 100%; height: 72px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
 .compare .shop-name { display: block; font-size: .95rem; }
 .compare .remove { margin-top: 4px; font-size: .75rem; border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 4px 0; }
@@ -223,7 +228,8 @@ footer a { color: inherit; }
 .compare td .links { margin: 0; flex-direction: column; align-items: flex-start; }
 .voter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: .9rem; }
 .voter[hidden] { display: none; }
-.voter input { font: inherit; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 10em; }
+.voter input { font: inherit; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 10em; max-width: 100%; }
+.voter label { max-width: 100%; }
 .poll-info { color: var(--muted); font-size: .8rem; margin-right: auto; }
 .vote { font: inherit; min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); }
 .vote[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
@@ -235,7 +241,7 @@ footer a { color: inherit; }
 .sheet { width: min(420px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); padding: 18px; }
 .sheet h2 { margin: 0 0 6px; font-size: var(--fs-sheet); font-weight: 600; }
 .sheet .hint { margin: 0 0 14px; }
-.sheet label { display: grid; gap: 4px; font-size: .9rem; font-weight: 600; }
+.sheet label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .9rem; font-weight: 600; }
 .sheet input { font: inherit; font-size: max(16px, 1rem); min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font-weight: 400; }
 
 /* ---- 画面の幅ごと ---- */
@@ -299,7 +305,7 @@ a.route { color: var(--open); }
 #open-mylist { font-weight: 700; }
 .save { min-height: 36px; font-size: .85rem; padding: 4px 12px; border-radius: var(--r-sm); border: 1.5px solid var(--line); background: transparent; color: var(--text); font-weight: 700; white-space: nowrap; }
 .save[aria-pressed=true] { border-color: var(--hp); color: var(--hp); background: color-mix(in srgb, var(--hp) 8%, transparent); }
-.mylist-tabs { margin: 10px 14px 0; }
+.mylist-tabs { margin: 10px 14px 0; max-width: calc(100% - 28px); }
 .mylist-items { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 10px; }
 .my-item { display: grid; grid-template-columns: 72px 1fr; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
 .my-item .thumb { width: 72px; height: 72px; }
