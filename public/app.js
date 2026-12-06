@@ -779,12 +779,16 @@ function openSplit(poll) {
   $("split-title").focus();
 }
 
-// 1人あたり：単位で切り上げ（多く集まった分はおつり）と、単位で切り捨てて幹事が残りを払う、の2通り
+// 1人あたり：単位で切り上げ（多く集まった分はおつり）と、幹事以外は単位でそろえて幹事が残りを払う、の2通り。
+// 幹事以外を切り上げる（幹事が少なく払う）か切り捨てる（幹事が多く払う）かは、幹事の額が1人分に近い方にする。
+// 切り捨てだけだと、20人・1,000円単位で「19人が 4,000円、幹事が 21,000円」のように幹事だけが何倍も払うことになる（B-041）
 function splitBill(total, people, unit) {
   if (!(Number.isInteger(total) && total > 0 && Number.isInteger(people) && people >= 1 && [1, 100, 500, 1000].includes(unit))) return null;
   const up = Math.ceil(total / people / unit) * unit;
   const down = Math.floor(total / people / unit) * unit;
-  return { up, extra: up * people - total, down, organizer: total - down * (people - 1) };
+  const less = total - up * (people - 1), more = total - down * (people - 1), avg = total / people;
+  const [each, organizer] = less > 0 && Math.abs(less - avg) <= Math.abs(more - avg) ? [up, less] : [down, more];
+  return { up, extra: up * people - total, each, organizer };
 }
 
 function splitInputs() {
@@ -812,7 +816,7 @@ function renderSplit() {
     return;
   }
   const lines = [el("p", {}, "1人 ", el("strong", { textContent: yen(r.up) }), r.extra ? `（${yen(r.extra)}多く集まります）` : "")];
-  if (people > 1 && r.extra && r.down > 0) lines.push(el("p", { className: "hint", textContent: `または 幹事以外の${people - 1}人が ${yen(r.down)}ずつ、幹事が ${yen(r.organizer)}` })); // 幹事が上乗せで払うと読まれないよう、誰がいくらかを書く（B-036）
+  if (people > 1 && r.extra && r.each > 0) lines.push(el("p", { className: "hint", textContent: `または 幹事以外の${people - 1}人が ${yen(r.each)}ずつ、幹事が ${yen(r.organizer)}` })); // 幹事が上乗せで払うと読まれないよう、誰がいくらかを書く（B-036）
   $("split-result").replaceChildren(...lines);
 }
 
@@ -969,15 +973,30 @@ function addDateInput(value) {
     value = new Date(base.getTime() + 9 * 3600000).toISOString().slice(0, 16);
   }
   const input = el("input", { type: "datetime-local", value, step: 900, ariaLabel: "日程の候補" });
-  // datetime-local は曜日を出さないので、横に「(金)」を出す（B-018）
+  // datetime-local は曜日を出さないので、横に「(金)」を出す（B-018）。
+  // 文字がとても大きいと欄に「2026/12/11 1…」までしか入らず時刻が切れるので、
+  // 曜日が欄の下の行に回ったときは「12/11(金) 19:00」と日時をすべて書く（B-042）
   const dow = el("span", { className: "dow", ariaHidden: "true" });
-  const showDow = () => { dow.textContent = /^\d{4}-\d{2}-\d{2}/.test(input.value) ? `(${"日月火水木金土"[new Date(`${input.value.slice(0, 10)}T12:00:00+09:00`).getUTCDay()]})` : ""; };
-  for (const type of ["input", "change"]) input.addEventListener(type, showDow);
-  showDow();
   const row = el("div", { className: "date-row" }, input, dow,
-    el("button", { type: "button", className: "chip", textContent: "✕", ariaLabel: "この日程を消す", onclick: () => row.remove() }));
+    el("button", { type: "button", className: "chip", textContent: "✕", ariaLabel: "この日程を消す", onclick: () => { dateRows.unobserve(row); row.remove(); } }));
+  row.showDow = () => {
+    const ok = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(input.value);
+    // いったん「(金)」の形に戻して、欄の横に収まるかを測る（測る間は描かれないので、ちらつかない）
+    row.classList.remove("wrapped");
+    dow.textContent = ok ? `(${"日月火水木金土"[new Date(`${input.value.slice(0, 10)}T12:00:00+09:00`).getUTCDay()]})` : "";
+    if (ok && dow.offsetTop > input.offsetTop + input.offsetHeight / 2) {
+      row.classList.add("wrapped");
+      dow.textContent = fmtDate(input.value);
+    }
+  };
+  for (const type of ["input", "change"]) input.addEventListener(type, row.showDow);
   $("date-inputs").append(row);
+  row.showDow();
+  dateRows.observe(row);
 }
+
+// 日程の行の幅が変わったら（ダイアログを開いた・文字の大きさが変わった）、曜日だけか日時すべてかを出し直す（B-042）
+const dateRows = new ResizeObserver((entries) => entries.forEach((e) => e.target.showDow?.()));
 
 function openShareDialog() {
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
