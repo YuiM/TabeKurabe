@@ -208,8 +208,8 @@ function renderMylist() {
         e.memo && el("p", { className: "memo", textContent: e.memo }),
         el("div", { className: "sites" },
           el("button", { type: "button", className: "chip", textContent: "編集", onclick: () => openSaveDialog(s) }),
-          pickButton(s), directionsLink(s),
-          s.hotpepper?.url && el("a", { className: "hotpepper", href: s.hotpepper.url, target: "_blank", rel: "noopener noreferrer", textContent: "ホットペッパー" }))),
+          // 行く前に口コミを見返せるよう、一覧と同じリンク（道順・ホットペッパー・食べログ・一休）を出す（B-037）
+          pickButton(s), ...siteLinks(s))),
     );
   }) : [el("li", { className: "empty", textContent: emptyText })]));
 }
@@ -417,8 +417,8 @@ function siteLinks(shop) {
     directionsLink(shop),
     link("hotpepper", "ホットペッパー", shop.hotpepper?.url, true),
     link("google", "Googleマップ", shop.google?.url, true),
-    link("tabelog", "食べログ", shop.links.tabelog),
-    link("ikyu", "一休", shop.links.ikyu),
+    link("tabelog", "食べログ", shop.links?.tabelog),
+    link("ikyu", "一休", shop.links?.ikyu),
   ];
 }
 
@@ -648,7 +648,9 @@ function renderVoter(poll) {
   $("line-share").classList.toggle("line", Boolean(poll.isOwner));
   $("line-share").textContent = poll.isOwner ? (decision ? "LINEで案内" : "LINEで送る") : "LINEでほかの人にも送る";
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
-  $("poll-info").textContent = `${poll.voters.length}人が投票・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
+  // 日程だけ答えた人がいると「0人が投票」と「日程（1人が回答）」が食い違って見えるので、分けて書く（B-035）
+  const answered = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人が回答` : `${poll.voters.length}人が投票`;
+  $("poll-info").textContent = `${answered}・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
 }
 
 async function api(path, { method = "GET", body } = {}) {
@@ -807,7 +809,7 @@ function renderSplit() {
     return;
   }
   const lines = [el("p", {}, "1人 ", el("strong", { textContent: yen(r.up) }), r.extra ? `（${yen(r.extra)}多く集まります）` : "")];
-  if (people > 1 && r.extra && r.down > 0) lines.push(el("p", { className: "hint", textContent: `または 1人 ${yen(r.down)}、幹事が ${yen(r.organizer)}` }));
+  if (people > 1 && r.extra && r.down > 0) lines.push(el("p", { className: "hint", textContent: `または 幹事以外の${people - 1}人が ${yen(r.down)}ずつ、幹事が ${yen(r.organizer)}` })); // 幹事が上乗せで払うと読まれないよう、誰がいくらかを書く（B-036）
   $("split-result").replaceChildren(...lines);
 }
 
