@@ -106,7 +106,7 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 }
 /* 条件の欄を開いている間は上に貼り付けない（貼り付くと結果や地図がほとんど見えない）。PC でも地図の上半分を隠していた（B-030） */
 .search:has(#options:not([hidden])) { position: static; }
-.search.no-stick { position: static; }
+.search.no-stick, .compare-head.no-stick, .sheet form > .row.end.no-stick { position: static; }
 .hint { color: var(--muted); font-size: .85rem; margin: 16px 0 6px; }
 
 /* ---- 結果の見出し ---- */
@@ -213,6 +213,8 @@ footer a { color: inherit; }
 .compare, .sheet { max-width: calc(100% - 16px); max-height: calc(100% - 16px); }
 .compare { width: min(960px, calc(100% - 16px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); }
 .compare::backdrop, .sheet::backdrop { background: rgb(0 0 0 / .45); }
+/* 文字がとても大きいと、決定の下の「📅 カレンダーに追加」などが1行のまま右にはみ出す → 札の中で折り返す（B-039） */
+.compare .chip, .sheet .chip { max-width: 100%; white-space: normal; }
 .compare-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--card); z-index: 2; }
 .compare-head h2 { flex: 1 1 7em; margin: 0 auto 0 0; font-size: var(--fs-sheet); font-weight: 600; min-width: 0; text-wrap: balance; word-break: auto-phrase; } /* 長い題は文節で、行の長さをそろえて折り返す（B-023） */
 .compare-scroll { overflow-x: auto; }
@@ -306,7 +308,7 @@ a.route { color: var(--open); }
 .save { min-height: 36px; font-size: .85rem; padding: 4px 12px; border-radius: var(--r-sm); border: 1.5px solid var(--line); background: transparent; color: var(--text); font-weight: 700; white-space: nowrap; }
 .save[aria-pressed=true] { border-color: var(--hp); color: var(--hp); background: color-mix(in srgb, var(--hp) 8%, transparent); }
 .mylist-tabs { margin: 10px 14px 0; max-width: calc(100% - 28px); }
-.mylist-items { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 10px; }
+.mylist-items { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 10px; container-type: inline-size; }
 .my-item { display: grid; grid-template-columns: 72px 1fr; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
 .my-item .thumb { width: 72px; height: 72px; }
 .my-item .body { gap: 2px; }
@@ -340,9 +342,10 @@ a.route { color: var(--open); }
 .schedule tr.lead { background: var(--accent-soft); }
 .schedule tr.chosen { background: var(--accent-soft); }
 .schedule .best { display: block; font-size: .7rem; color: var(--accent); font-weight: 700; }
-.marks { display: inline-flex; gap: 6px; }
-/* ○△× は文字の設定に合わせて大きくし、最低でも 44px（押し間違えを防ぐ。B-021） */
-.mark { width: max(44px, 2.75rem); height: max(44px, 2.75rem); border-radius: 8px; border: 1.5px solid var(--line); background: var(--card); font-weight: 800; font-size: 1.1rem; }
+.marks { display: inline-grid; grid-template-columns: repeat(3, minmax(44px, 2.75rem)); gap: 6px; max-width: 100%; }
+/* ○△× は文字の設定に合わせて大きくし、最低でも 44px（押し間違えを防ぐ。B-021）。
+   文字がとても大きいときは、3つが行に収まるまで幅を縮める（44px は下回らない。B-039） */
+.mark { width: 100%; height: max(44px, 2.75rem); border-radius: 8px; border: 1.5px solid var(--line); background: var(--card); font-weight: 800; font-size: 1.1rem; }
 .mark[aria-pressed=true].yes { background: var(--open); border-color: var(--open); color: #fff; }
 .mark[aria-pressed=true].maybe { background: var(--later-bg); border-color: var(--later-ink); color: var(--later-ink); }
 .mark[aria-pressed=true].no { background: var(--soft); border-color: var(--muted); color: var(--text); }
@@ -404,6 +407,11 @@ a.route { color: var(--open); }
 .stars-input label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .my-rating { color: var(--star); font-weight: 700; margin-right: 6px; }
 .my-item .facts { margin: 2px 0; }
+/* マイリストも同じく、文字がとても大きいときは写真を上に置き、文字の列を広く使う（B-040。.my-item の指定より後に置く） */
+@container (max-width: 14em) {
+  .my-item { grid-template-columns: 1fr; }
+  .my-item .thumb { width: 100%; height: 120px; }
+}
 .mylist-tools [hidden] { display: none; }
 .memo { overflow-wrap: anywhere; }
 /* iPhone の Safari は、文字が 16px 未満の入力欄を選ぶと画面を拡大してしまう（ダイアログが画面からはみ出す）。入力欄は 16px にする */

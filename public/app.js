@@ -205,11 +205,14 @@ function renderMylist() {
         el("strong", { textContent: s.name }),
         facts.length ? el("p", { className: "facts" }, facts) : null,
         el("p", { className: "meta", textContent: [s.genre, s.hotpepper?.access || s.address].filter(Boolean).join("・") }),
-        e.memo && el("p", { className: "memo", textContent: e.memo }),
-        el("div", { className: "sites" },
+        e.memo && el("p", { className: "memo", textContent: e.memo })),
+      // 行く前に口コミを見返せるよう、一覧と同じリンク（道順・ホットペッパー・食べログ・一休）を出す（B-037）。
+      // 一覧と同じ形（写真の下まで使う帯・札のリンク）にして、スマホ幅でも4つを1行に収める（B-040）
+      el("div", { className: "actions" },
+        el("div", { className: "row" },
           el("button", { type: "button", className: "chip", textContent: "編集", onclick: () => openSaveDialog(s) }),
-          // 行く前に口コミを見返せるよう、一覧と同じリンク（道順・ホットペッパー・食べログ・一休）を出す（B-037）
-          pickButton(s), ...siteLinks(s))),
+          pickButton(s)),
+        el("nav", { className: "sites", ariaLabel: `${s.name}をほかのサイトで見る` }, siteLinks(s))),
     );
   }) : [el("li", { className: "empty", textContent: emptyText })]));
 }
@@ -1313,13 +1316,14 @@ function refreshSortOptions() {
 
 const hasQuery = () => $("results").childElementCount || $("keyword").value.trim() || position || anchor;
 
-// 文字がとても大きい（iPhone のアクセシビリティの文字サイズなど）と、上に貼り付く検索欄が画面の多くを隠す。
-// 画面の高さの 1/5 を超えたら貼り付けない（B-033）
+// 文字がとても大きい（iPhone のアクセシビリティの文字サイズなど）と、上に貼り付く検索欄（B-033）や、
+// ダイアログの上の見出し・下のボタンの帯（B-038）が画面の多くを隠す。画面の高さの 1/5 を超えたら貼り付けない
 {
-  const box = $("search");
-  const fitSticky = () => box.classList.toggle("no-stick", box.offsetHeight > innerHeight / 5);
-  new ResizeObserver(fitSticky).observe(box);
-  addEventListener("resize", fitSticky);
+  const boxes = [$("search"), ...document.querySelectorAll(".compare-head, .sheet form > .row.end")];
+  const fitSticky = (box) => box.classList.toggle("no-stick", box.offsetHeight > innerHeight / 5);
+  const ro = new ResizeObserver((entries) => entries.forEach((e) => fitSticky(e.target)));
+  boxes.forEach((box) => ro.observe(box));
+  addEventListener("resize", () => boxes.forEach(fitSticky));
 }
 
 const ready = api("/api/health").then((h) => {
