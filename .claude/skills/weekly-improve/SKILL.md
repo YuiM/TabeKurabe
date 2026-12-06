@@ -38,7 +38,7 @@ CLAUDE.md・`docs/personas.md`・`docs/backlog.md` に照らして自分で決�
 ## 0. 始める前に
 
 ```bash
-cd /Users/yuichiromori/Documents/Githu/TabeKurabe
+cd /Users/yuichiromori/GitApp/TabeKurabe
 git fetch --prune && gh pr list --state open
 ```
 
