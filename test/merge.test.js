@@ -58,6 +58,15 @@ test("外部リンク：店名の核になる語と都道府県で検索する",
   assert.equal(coreName("鳥物語 渋谷店"), "鳥物語");
   assert.equal(coreName("博多もつ鍋 いっとく家 キャナルシティ博多前"), "いっとく家");
   assert.equal(coreName("黒船 博多本店"), "黒船");
+  // 丸の内・天神での検証（2026-12-07）：店名の一部や業態の英語だけで検索していた実例
+  assert.equal(coreName("オザミ トーキョー 丸ビル"), "オザミ トーキョー");
+  assert.equal(coreName("アンティカ オステリア デル ポンテ"), "アンティカ オステリア デル ポンテ");
+  assert.equal(coreName("HASU ハス kitchen&drinks"), "ハス");
+  assert.equal(coreName("le Sourire ル スリール"), "ル スリール");
+  assert.equal(coreName("ジャッカス ビストロダイニング Jackass BISTRO DINING"), "ジャッカス ビストロダイニング");
+  assert.equal(coreName("The CRAFT Bar and Grill クラフト 天神"), "クラフト");
+  assert.equal(coreName("焼き鳥ワイン酒場 とりぶどう TORI-BUDOU 今泉本店"), "とりぶどう");
+  assert.equal(coreName("韓国料理 bibim ソラリアプラザ天神店"), "bibim");
   const l = externalLinks("居酒屋 鶏なか", "東京都渋谷区宇田川町1-1");
   assert.equal(l.tabelog, `https://tabelog.com/tokyo/rstLst/?sw=${encodeURIComponent("鶏なか")}`);
   assert.ok(l.ikyu.includes(encodeURIComponent("site:restaurant.ikyu.com 鶏なか 渋谷区")));
