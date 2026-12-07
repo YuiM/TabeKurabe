@@ -27,7 +27,7 @@
 
 - 説明・コミットメッセージ・PR は日本語で書く
 - 1つの機能のまとまりごとにブランチ → PR。手順は `feature-cycle` スキル、コミット前の確認は `release-check` スキル、iPhone での確認は `ios-check` スキル
-- 毎日の改善は4アプリ共通のやり方で回す：`/Users/yuichiromori/GitApp/CLAUDE.md` と共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）。定期実行 `gitapp-daily-improve` が毎日 9・12・16時に1周（月曜 9時は5人全員の通し）。テストの中身は `persona-test`、ペルソナは `docs/personas.md`、次にやることは `docs/backlog.md`
+- 毎日の改善は4アプリ共通のやり方で回す：`/Users/yuichiromori/GitApp/CLAUDE.md` と共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）。定期実行 `gitapp-daily-improve` が毎日1回まわす（土曜は週の振り返り：5人全員の通し・来週のテーマ・スキルの改善。日程は共通 CLAUDE.md）。テストの中身は `persona-test`、ペルソナは `docs/personas.md`、次にやることは `docs/backlog.md`
 - ユーザーが「Go」と言ったら、`daily-improve` を TabeKurabe で確認なしに1周回す
 - **ユーザーに質問はしない**（決めてほしいことはバックログとレポートに書く）。何を作るか・どう直すかは、バックログとペルソナに照らして自分で決め、理由を PR に書く
 - **マージ**：毎日の改善の `daily/` の PR は、CI がすべて合格したら確認なしでマージする（2026-12-07 のユーザーの指示「毎日改善してマージするまでがタスク」）。それ以外の PR はユーザーに頼まれたときだけ。どちらもマージコミット（件名は「PR のタイトル (#番号)」）。GitHub の自動マージは使わない
