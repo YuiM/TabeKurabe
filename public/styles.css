@@ -428,6 +428,18 @@ a.route { color: var(--open); }
 .poll-howto { margin: 0; padding: 8px 14px; background: var(--accent-soft); color: var(--text); font-size: .88rem; line-height: 1.6; border-bottom: 1px solid var(--line); }
 .poll-howto[hidden] { display: none; }
 .poll-howto .step { display: inline-block; margin-right: 1em; }
+/* 幹事の「いまの結果」：1位の店・日程と「この内容で決める」（B-046） */
+.poll-plan { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--card); }
+.poll-plan[hidden] { display: none; }
+.poll-plan h3 { margin: 0 0 6px; font-size: .95rem; }
+.poll-plan ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.poll-plan li { overflow-wrap: anywhere; }
+.poll-plan li strong { display: inline-block; min-width: 3em; margin-right: .5em; color: var(--muted); font-size: .85rem; }
+.poll-plan li.lead { color: var(--accent); font-weight: 700; }
+.poll-plan .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.poll-plan .plan-actions > * { min-height: 44px; white-space: normal; text-decoration: none; }
+.poll-plan .decide { background: var(--accent); color: var(--accent-ink); }
+.poll-plan .hint { margin: 6px 0 0; }
 
 /* ---- 判子：朱の丸枠・明朝・少し傾ける。「いちばん」「決まった」の印だけに使う（docs/design.md） ---- */
 .compare td.best::after, .compare td.chosen .vote::after, .decided::before, .date-head .stamp {

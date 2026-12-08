@@ -622,6 +622,76 @@ function pollMessage(poll) {
   ].filter(Boolean).join("\n");
 }
 
+// ---- 幹事の「いまの結果」：1位の店・いちばん都合がよい日をまとめて見せ、1回で決められるようにする（B-046） ----
+// 店と日程それぞれ { decided, lead（1つに決まる候補）, text }。同点・未回答なら lead は null
+function pollStanding(poll) {
+  const name = (id) => pollShops.find((s) => s.id === id)?.name ?? "このお店";
+  const leaders = poll.leadingShops ?? [];
+  const votes = leaders.length ? poll.tally[leaders[0]] : 0;
+  const shop = poll.decided
+    ? { decided: true, lead: null, text: `「${name(poll.decided)}」に決定` }
+    : leaders.length === 1 ? { lead: leaders[0], text: `「${name(leaders[0])}」が1位（${votes}票）` }
+    : leaders.length > 1 ? { lead: null, text: `${leaders.map((i) => `「${name(i)}」`).join("")}が同点（${votes}票）` }
+    : { lead: null, text: "まだ票がありません" };
+  if (!poll.dates?.length) return { shop, date: null };
+  const best = poll.schedule.filter((d) => d.best);
+  const counts = (d) => `○${d.yes.length} △${d.maybe.length} ×${d.no.length}`;
+  const date = poll.decidedDate
+    ? { decided: true, lead: null, text: `${fmtDate(poll.decidedDate)}に決定` }
+    : best.length === 1 ? { lead: best[0].date, text: `${fmtDate(best[0].date)}がいちばん都合がよい（${counts(best[0])}）` }
+    : best.length > 1 ? { lead: null, text: `${best.map((d) => fmtDate(d.date)).join("と")}が同じくらい（${counts(best[0])}）` }
+    : { lead: null, text: "まだ回答がありません" };
+  return { shop, date };
+}
+
+// 途中経過の LINE の文面：まだの人に答えてもらうため、いまの結果とリンクを送る
+function progressMessage(poll, standing) {
+  const answered = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人が回答` : `${poll.voters.length}人が投票`;
+  return [`【${poll.title}】途中経過（${answered}）`, `お店：${standing.shop.text}`, standing.date && `日程：${standing.date.text}`,
+    "まだの人は、ここから答えてください", location.href].filter(Boolean).join("\n");
+}
+
+function renderPollPlan(poll) {
+  const box = $("poll-plan");
+  const open = poll && !poll.decided || (poll?.dates?.length && !poll.decidedDate);
+  const anyAnswer = poll && (poll.voters.length || poll.answerers);
+  box.hidden = !(poll?.isOwner && open && anyAnswer);
+  if (box.hidden) return;
+  const standing = pollStanding(poll);
+  const parts = [standing.shop, standing.date].filter(Boolean);
+  // まだ決まっていないものすべてに1位があるときだけ、まとめて決められる
+  const ready = parts.every((p) => p.decided || p.lead);
+  const line = (label, p) => el("li", { className: p.decided ? "done" : p.lead ? "lead" : "" }, el("strong", { textContent: label }), p.text);
+  box.replaceChildren(...[
+    el("h3", { textContent: "いまの結果" }),
+    el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
+    el("div", { className: "plan-actions" }, ...[
+      ready && el("button", { type: "button", className: "decide", textContent: "この内容で決める", onclick: () => decideAll(poll, standing) }),
+      el("a", { className: "chip", target: "_blank", rel: "noopener noreferrer", textContent: "途中経過をLINEで送る",
+        href: `https://line.me/R/share?text=${encodeURIComponent(progressMessage(poll, standing))}` }),
+    ].filter(Boolean)),
+    !ready && el("p", { className: "hint", textContent: "同点や未回答のものは、下の「この店に決定」「この日に決定」で選んでください" }),
+  ].filter(Boolean));
+}
+
+// 1位の店と、いちばん都合がよい日を1回で決める（確認も1回）
+async function decideAll(poll, standing) {
+  const body = { voter: voterToken };
+  if (standing.shop.lead) body.shopId = standing.shop.lead;
+  if (standing.date?.lead) body.date = standing.date.lead;
+  const what = [body.date && fmtDate(body.date), body.shopId && `「${pollShops.find((s) => s.id === body.shopId)?.name ?? "このお店"}」`].filter(Boolean).join("・");
+  if (!window.confirm(`${what}に決定しますか？（決定すると投票・回答は締め切られます）`)) return;
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body });
+    if (body.date) await fetchPollShops(); // 決めた日の営業状態に切り替える
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPollNotice();
+    toast("決定しました。「LINEで案内」でみんなに知らせましょう");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 async function copyPollMessage(poll) {
   const text = pollMessage(poll);
   try { await navigator.clipboard.writeText(text); toast("案内文をコピーしました"); } catch { toast(text); }
@@ -639,6 +709,7 @@ function renderVoter(poll) {
       el("button", { type: "button", className: "chip", textContent: "📋 案内文をコピー", onclick: () => copyPollMessage(poll) })].filter(Boolean));
   }
   renderSchedule(poll);
+  renderPollPlan(poll);
   if (!poll) return;
   // 受け取った人が何をすればいいか（B-007）。決まる前で、まだお店に投票していない間だけ出す
   const steps = ["名前を入れる", poll.dates?.length && "日程に ○△× で答える", "行きたいお店の「ここがいい」を押す"].filter(Boolean);
