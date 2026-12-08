@@ -122,16 +122,21 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const votes = stmt.votes.all(row.id);
       const tally = {};
       for (const v of votes) tally[v.shop_id] = (tally[v.shop_id] ?? 0) + 1;
+      // いちばん票の多い店（同点なら複数。票がなければ空）。幹事が「この内容で決める」を1回で押せるように
+      const ids = JSON.parse(row.shop_ids);
+      const top = Math.max(0, ...ids.map((i) => tally[i] ?? 0));
+      const leadingShops = top > 0 ? ids.filter((i) => tally[i] === top) : [];
       return {
         id: row.id,
         title: row.title,
-        ids: JSON.parse(row.shop_ids),
+        ids,
         expiresAt: new Date(row.created_at + POLL_TTL_DAYS * DAY).toISOString(),
         tally,
         voters: votes.map((v) => ({ name: v.name, shopId: v.shop_id, me: v.voter === me })),
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,
         isOwner: Boolean(me && row.owner && me === row.owner),
         decided: row.decided_shop ?? null,
+        leadingShops,
         comments: stmt.comments.all(row.id).map((c) => ({ name: c.name, text: c.text, me: c.voter === me })),
         ...schedule(row, me),
       };

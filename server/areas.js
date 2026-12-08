@@ -32,11 +32,14 @@ export function createAreaResolver({ apiKey, fetch = globalThis.fetch, clock = (
       area = { param: "large_area", codes: [large[0].code], name: large[0].name, pref: large[0].name };
     } else {
       const middle = pick(await lookup("middle_area", word, { apiKey, fetch }), word);
-      if (middle.length) {
+      const exactMiddle = middle.length && middle[0].name === word;
+      // 中エリアの名前がその語で始まるだけ（「西新・姪浜・その他西エリア」）で、同じ名前の小エリア（「西新」）があれば、
+      // 小エリアを使う。中エリアだと 10km 先の店まで混ざるため（B-045）
+      const small = exactMiddle ? [] : (await lookup("small_area", word, { apiKey, fetch })).filter((s) => s.name === word);
+      if (small.length) {
+        area = { param: "small_area", codes: small.slice(0, 5).map((s) => s.code), name: small[0].name, pref: small[0].large_area?.name ?? null };
+      } else if (middle.length) {
         area = { param: "middle_area", codes: middle.slice(0, 5).map((m) => m.code), name: middle[0].name, pref: middle[0].large_area?.name ?? null };
-      } else {
-        const small = (await lookup("small_area", word, { apiKey, fetch })).filter((s) => s.name === word);
-        if (small.length) area = { param: "small_area", codes: small.slice(0, 5).map((s) => s.code), name: small[0].name, pref: small[0].large_area?.name ?? null };
       }
     }
     if (cache.size > 500) cache.clear();

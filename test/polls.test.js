@@ -309,3 +309,24 @@ test("ひとこと：1人1つ、書き直し・空で削除、自分のものが
   const other = await (await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": VOTER_B } })).json();
   assert.equal(other.comments[0].me, true);
 });
+
+test("いちばん票の多い店（leadingShops）：同点は複数、票がなければ空。店と日程を1回で決められる", async (t) => {
+  const now = Date.parse("2026-12-02T12:00:00+09:00");
+  const app = await start({ clock: () => now });
+  t.after(app.close);
+  const OWNER = "c".repeat(32), VOTER_C = "d".repeat(32);
+  const dates = ["2026-12-18T19:00", "2026-12-19T19:00"];
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1", "demo-hp-2"], voter: OWNER, dates }))).json();
+  const view = () => fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": OWNER } }).then((r) => r.json());
+  const vote = (voter, shopId) => fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter, name: "x", shopId }));
+  assert.deepEqual((await view()).leadingShops, [], "票がないときは空");
+  await vote(VOTER_A, "demo-hp-1");
+  await vote(VOTER_B, "demo-hp-2");
+  assert.deepEqual((await view()).leadingShops, ["demo-hp-1", "demo-hp-2"], "同点は候補の順で複数");
+  await vote(VOTER_C, "demo-hp-2");
+  assert.deepEqual((await view()).leadingShops, ["demo-hp-2"]);
+  // 「この内容で決める」：店と日程を1回で決める
+  const decided = await (await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: OWNER, shopId: "demo-hp-2", date: dates[1] }))).json();
+  assert.equal(decided.decided, "demo-hp-2");
+  assert.equal(decided.decidedDate, dates[1]);
+});

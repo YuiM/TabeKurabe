@@ -69,7 +69,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
         - { name: X-Voter-Token, in: header, schema: { type: string }, example: 0123456789abcdef0123456789abcdef }
       responses:
-        "200": { description: 集計 }
+        "200": { description: 集計（tally・voters・leadingShops＝いちばん票の多い店の ID。同点は複数、票がなければ空・schedule など） }
         "404": { description: 見つからない・期限切れ }
   /api/polls/{id}/decision:
     put:

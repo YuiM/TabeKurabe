@@ -219,6 +219,32 @@ test("地名はエリアの条件にし、残りの語だけでキーワード�
   assert.equal(gourmet[2].searchParams.get("middle_area"), null);
 });
 
+test("中エリアの名前が地名で始まるだけなら、同じ名前の小エリアを使う（「西新 宴会」で 10km 先の店が混ざらない。B-045）", async (t) => {
+  const gourmet = [];
+  const fakeFetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.includes("middle_area")) {
+      return Response.json({ results: { middle_area: [{ code: "Y710", name: "西新・姪浜・その他西エリア", large_area: { name: "福岡" } }] } });
+    }
+    if (u.pathname.includes("small_area")) {
+      return Response.json({ results: { small_area: [
+        { code: "X708", name: "西新", large_area: { name: "福岡" } },
+        { code: "XA02", name: "西新宿", large_area: { name: "東京" } },
+      ] } });
+    }
+    if (u.pathname.includes("_area/")) return Response.json({ results: {} });
+    gourmet.push(u);
+    return Response.json({ results: { shop: [] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent("西新 宴会")}`)).json();
+  assert.equal(gourmet[0].searchParams.get("small_area"), "X708");
+  assert.equal(gourmet[0].searchParams.get("middle_area"), null);
+  assert.equal(gourmet[0].searchParams.get("keyword"), "宴会");
+  assert.deepEqual(body.area, { name: "西新", pref: "福岡" });
+});
+
 test("地名の判定に一時的に失敗したときは結果を覚えず、次の検索で判定し直す", async (t) => {
   let areaDown = true;
   const gourmet = [];
