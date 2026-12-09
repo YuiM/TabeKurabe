@@ -353,7 +353,9 @@ a.route { color: var(--open); }
 .mark[aria-pressed=true].yes { background: var(--open); border-color: var(--open); color: #fff; }
 .mark[aria-pressed=true].maybe { background: var(--later-bg); border-color: var(--later-ink); color: var(--later-ink); }
 .mark[aria-pressed=true].no { background: var(--soft); border-color: var(--muted); color: var(--text); }
+/* 決定後は押せないことが分かるよう、選んでいないものを薄く・点線にする（B-051） */
 .mark:disabled { cursor: default; opacity: .7; }
+.mark:disabled:not([aria-pressed="true"]) { opacity: .35; border-style: dashed; }
 .decided { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tags .more-tags { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
 .date-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -434,7 +436,14 @@ a.route { color: var(--open); }
 .poll-plan h3 { margin: 0 0 6px; font-size: .95rem; }
 .poll-plan ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
 .poll-plan li { overflow-wrap: anywhere; }
-.poll-plan li strong { display: inline-block; min-width: 3em; margin-right: .5em; color: var(--muted); font-size: .85rem; }
+/* ラベルと値を2列にして、値が折り返してもラベルの下に回り込まない（B-050） */
+.poll-plan li { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: .5em; align-items: baseline; }
+.poll-plan li strong { color: var(--muted); font-size: .85rem; }
+.poll-plan .hint.plan-deadline { margin: 0 0 6px; }
+/* しめきりを過ぎたら、決めどきだと分かるよう朱の枠にする（B-048） */
+.poll-plan.due { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.poll-plan.due h3 { color: var(--accent); }
+.deadline-field { margin-top: 14px; }
 .poll-plan li.lead { color: var(--accent); font-weight: 700; }
 .poll-plan .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .poll-plan .plan-actions > * { min-height: 44px; white-space: normal; text-decoration: none; }

@@ -58,7 +58,8 @@ paths:
                 title: { type: string, maxLength: 40, example: 金曜の飲み会 }
                 ids: { type: array, maxItems: 6, items: { type: string }, example: [demo-hp-0, demo-hp-1] }
                 voter: { type: string, description: 作った人（幹事）の端末トークン, example: 0123456789abcdef0123456789abcdef }
-                dates: { type: array, maxItems: 5, description: 日程の候補（日本時間）, items: { type: string, example: "2026-12-18T19:00" } }
+                dates: { type: array, maxItems: 5, description: 日程の候補（日本時間）, items: { type: string, example: "DATE_1" } }
+                deadline: { type: string, nullable: true, description: 回答のしめきり（日本時間の日付。今日から60日以内で、いちばん早い日程の候補の日まで。その日の終わりを過ぎると集計の pastDeadline が true。過ぎても答えられる）, example: "DAY_1" }
       responses:
         "201": { description: 作成した投票の ID }
         "400": { description: 入力エラー }
@@ -69,7 +70,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
         - { name: X-Voter-Token, in: header, schema: { type: string }, example: 0123456789abcdef0123456789abcdef }
       responses:
-        "200": { description: 集計（tally・voters・leadingShops＝いちばん票の多い店の ID。同点は複数、票がなければ空・schedule など） }
+        "200": { description: 集計（tally・voters・leadingShops＝いちばん票の多い店の ID。同点は複数、票がなければ空・schedule・deadline＝回答のしめきり（なければ null）・pastDeadline など） }
         "404": { description: 見つからない・期限切れ }
   /api/polls/{id}/decision:
     put:

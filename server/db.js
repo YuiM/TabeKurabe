@@ -32,6 +32,8 @@ export function openDb(file = ":memory:") {
   // 日程調整：日程の候補（JSON の配列）と、決定した日程
   if (!cols.has("dates")) db.exec("ALTER TABLE polls ADD COLUMN dates TEXT");
   if (!cols.has("decided_date")) db.exec("ALTER TABLE polls ADD COLUMN decided_date TEXT");
+  // 回答のしめきり（日本時間の日付「2026-12-12」。その日の終わりまで。なければ null）
+  if (!cols.has("deadline")) db.exec("ALTER TABLE polls ADD COLUMN deadline TEXT");
   db.exec(`CREATE TABLE IF NOT EXISTS availability (
     poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
     voter      TEXT NOT NULL,

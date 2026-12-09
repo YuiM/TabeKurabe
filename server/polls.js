@@ -28,6 +28,25 @@ export function cleanDates(input, now = Date.now()) {
   return dates.sort();
 }
 
+// 回答のしめきり：「2026-12-12」形式（日本時間のその日の終わりまで）。今日から60日以内で、
+// 日程の候補があるときは、いちばん早い候補の日まで（それより後だと、しめきる前に会が来てしまう）
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+export const MAX_DEADLINE_DAYS = 60;
+const jstDay = (t) => new Date(t + 9 * 3600000).toISOString().slice(0, 10);
+export function cleanDeadline(input, dates = [], now = Date.now()) {
+  if (input == null || input === "") return null;
+  const t = typeof input === "string" && DAY_ONLY.test(input) ? Date.parse(`${input}T00:00:00+09:00`) : NaN;
+  if (Number.isNaN(t) || jstDay(t) !== input) throw new HttpError(400, "しめきりの形式が正しくありません");
+  if (input < jstDay(now) || input > jstDay(now + MAX_DEADLINE_DAYS * 86400000)) {
+    throw new HttpError(400, `しめきりは今日から${MAX_DEADLINE_DAYS}日以内で指定してください`);
+  }
+  if (dates.length && input > dates[0].slice(0, 10)) throw new HttpError(400, "しめきりは、いちばん早い日程の候補の日までにしてください");
+  return input;
+}
+// しめきりの日の終わり（翌日 0:00 の日本時間）を過ぎたか
+export const isPastDeadline = (deadline, now = Date.now()) =>
+  Boolean(deadline) && now >= Date.parse(`${deadline}T00:00:00+09:00`) + 86400000;
+
 // 制御文字を除いて前後の空白を取り、長さを制限する
 export function cleanText(v, max) {
   if (typeof v !== "string") return "";
@@ -60,8 +79,8 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
   }
 
   const stmt = {
-    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner, dates) VALUES (?, ?, ?, ?, ?, ?)"),
-    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date FROM polls WHERE id = ? AND created_at >= ?"),
+    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner, dates, deadline) VALUES (?, ?, ?, ?, ?, ?, ?)"),
+    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline FROM polls WHERE id = ? AND created_at >= ?"),
     decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
     decideDate: db.prepare("UPDATE polls SET decided_date = ? WHERE id = ?"),
     answers: db.prepare("SELECT voter, name, answers FROM availability WHERE poll_id = ? ORDER BY updated_at"),
@@ -109,9 +128,10 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       // 作った人（幹事）だけが決定できるよう、端末のトークンをハッシュで覚える（なくても作れる）
       const owner = typeof input?.voter === "string" && VOTER.test(input.voter) ? hashVoter(input.voter) : null;
       const dates = cleanDates(input?.dates, clock());
+      const deadline = cleanDeadline(input?.deadline, dates, clock());
       stmt.purge.run(cutoff());
       const id = crypto.randomBytes(12).toString("base64url");
-      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner, dates.length ? JSON.stringify(dates) : null);
+      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner, dates.length ? JSON.stringify(dates) : null, deadline);
       return { id };
     },
 
@@ -131,6 +151,9 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         title: row.title,
         ids,
         expiresAt: new Date(row.created_at + POLL_TTL_DAYS * DAY).toISOString(),
+        // 回答のしめきり（目安。過ぎても答えられる。幹事に「決めましょう」と知らせるため）
+        deadline: row.deadline ?? null,
+        pastDeadline: isPastDeadline(row.deadline, clock()),
         tally,
         voters: votes.map((v) => ({ name: v.name, shopId: v.shop_id, me: v.voter === me })),
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,

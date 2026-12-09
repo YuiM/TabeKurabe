@@ -117,14 +117,14 @@ jobs:
       - name: Prepare scan spec (real poll ID)
         # 投票の API を深く検査できるよう、実在する投票を作って仕様書の例に入れる。
         # 仕様書はファイルのまま ZAP に渡す（URL で渡すと配信用サーバーまで検査対象になるため）
-        # 日程の候補（1週間後）も入れて、日程の回答 API も保存処理まで検査できるようにする
+        # 日程の候補（1週間後）も入れて、日程の回答 API も保存処理まで検査できるようにする（DAY_1 はその日付＝しめきりの例）
         run: |
           date1=$(TZ=Asia/Tokyo date -d "+7 days" +%Y-%m-%dT19:00)
           poll=$(curl -fs -H 'Content-Type: application/json' \
             -d "{\"title\":\"scan\",\"ids\":[\"demo-hp-0\",\"demo-hp-1\"],\"voter\":\"0123456789abcdef0123456789abcdef\",\"dates\":[\"$date1\"]}" \
             http://localhost:3100/api/polls | jq -r .id)
           mkdir -p scan-specs
-          sed -e "s/POLL_ID/$poll/g" -e "s/DATE_1/$date1/g" docs/openapi.yaml > scan-specs/openapi.yaml
+          sed -e "s/POLL_ID/$poll/g" -e "s/DATE_1/$date1/g" -e "s/DAY_1/${date1%T*}/g" docs/openapi.yaml > scan-specs/openapi.yaml
       - name: ZAP API scan
         uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
         with:
