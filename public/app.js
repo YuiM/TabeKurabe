@@ -597,6 +597,17 @@ const voterToken = (() => {
 
 // 「2026-12-19T19:00」→「12/19(土) 19:00」
 const fmtDate = (d) => new Date(`${d}:00+09:00`).toLocaleString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
+// 回答のしめきり（B-048）：「2026-12-12」→「12/12(土)」。今日（日本時間）から何日後か
+const fmtDay = (d) => new Date(`${d}T12:00:00+09:00`).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" });
+const jstToday = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const daysUntil = (day) => Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${jstToday()}T12:00:00Z`)) / 86400000);
+function deadlineText(poll) {
+  if (!poll?.deadline) return "";
+  if (poll.pastDeadline) return `回答のしめきり（${fmtDay(poll.deadline)}）を過ぎました`;
+  const n = daysUntil(poll.deadline);
+  return `回答は${fmtDay(poll.deadline)}まで${n <= 0 ? "（今日まで）" : `（あと${n}日）`}`;
+}
 
 function decisionText(poll) {
   const chosen = poll?.decided && pollShops.find((s) => s.id === poll.decided);
@@ -609,7 +620,7 @@ function pollMessage(poll) {
   const decision = decisionText(poll);
   if (!decision) {
     const ask = poll.dates?.length ? "どのお店がいいか投票し、日程に ○△× で答えてください" : "どのお店がいいか投票してください";
-    return [`【${poll.title}】`, ask, location.href].join("\n");
+    return [`【${poll.title}】`, ask, poll.deadline && `回答のしめきり：${fmtDay(poll.deadline)}`, location.href].filter(Boolean).join("\n");
   }
   const shop = decision.chosen;
   return [
@@ -647,8 +658,11 @@ function pollStanding(poll) {
 // 途中経過の LINE の文面：まだの人に答えてもらうため、いまの結果とリンクを送る
 function progressMessage(poll, standing) {
   const answered = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人が回答` : `${poll.voters.length}人が投票`;
+  const ask = !poll.deadline ? "まだの人は、ここから答えてください"
+    : poll.pastDeadline ? "しめきりを過ぎました。まだの人は、すぐに答えてください"
+    : `まだの人は、${fmtDay(poll.deadline)}までに ここから答えてください`;
   return [`【${poll.title}】途中経過（${answered}）`, `お店：${standing.shop.text}`, standing.date && `日程：${standing.date.text}`,
-    "まだの人は、ここから答えてください", location.href].filter(Boolean).join("\n");
+    ask, location.href].filter(Boolean).join("\n");
 }
 
 function renderPollPlan(poll) {
@@ -661,9 +675,13 @@ function renderPollPlan(poll) {
   const parts = [standing.shop, standing.date].filter(Boolean);
   // まだ決まっていないものすべてに1位があるときだけ、まとめて決められる
   const ready = parts.every((p) => p.decided || p.lead);
-  const line = (label, p) => el("li", { className: p.decided ? "done" : p.lead ? "lead" : "" }, el("strong", { textContent: label }), p.text);
+  const line = (label, p) => el("li", { className: p.decided ? "done" : p.lead ? "lead" : "" }, el("strong", { textContent: label }), el("span", { textContent: p.text }));
+  // しめきりを過ぎたら、決めどきだと分かるように見出しと枠を変える（B-048）
+  const due = Boolean(poll.pastDeadline);
+  box.classList.toggle("due", due);
   box.replaceChildren(...[
-    el("h3", { textContent: "いまの結果" }),
+    el("h3", { textContent: due ? "しめきりを過ぎました。いまの結果で決めましょう" : "いまの結果" }),
+    poll.deadline && !due && el("p", { className: "hint plan-deadline", textContent: deadlineText(poll) }),
     el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
     el("div", { className: "plan-actions" }, ...[
       ready && el("button", { type: "button", className: "decide", textContent: "この内容で決める", onclick: () => decideAll(poll, standing) }),
@@ -713,9 +731,11 @@ function renderVoter(poll) {
   if (!poll) return;
   // 受け取った人が何をすればいいか（B-007）。決まる前で、まだお店に投票していない間だけ出す
   const steps = ["名前を入れる", poll.dates?.length && "日程に ○△× で答える", "行きたいお店の「ここがいい」を押す"].filter(Boolean);
-  $("poll-howto").hidden = Boolean(decision || poll.myVote);
+  // 幹事はしめきり後は「いまの結果」で決める番なので、手順の案内は出さない（いまの結果をすぐ下に見せる）
+  $("poll-howto").hidden = Boolean(decision || poll.myVote || (poll.isOwner && poll.pastDeadline));
   // 手順ごとに1かたまりにし、「答え / る」のように手順の途中で折り返さない（B-026）
-  $("poll-howto").replaceChildren(poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : "やること：",
+  const by = poll.deadline && !poll.pastDeadline ? `（${fmtDay(poll.deadline)}までに）` : "";
+  $("poll-howto").replaceChildren(poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : `やること${by}：`,
     ...steps.map((t, i) => el("span", { className: "step", textContent: `${"①②③"[i]} ${t}` })));
   $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(pollMessage(poll))}`;
   // 送るのは幹事の役目。受け取った人には目立たせず、何のボタンか分かる言葉にする（B-022）
@@ -724,7 +744,9 @@ function renderVoter(poll) {
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
   // 日程だけ答えた人がいると「0人が投票」と「日程（1人が回答）」が食い違って見えるので、分けて書く（B-035）
   const answered = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人が回答` : `${poll.voters.length}人が投票`;
-  $("poll-info").textContent = `${answered}・${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
+  // 「2027/1/8まで」だけだと回答のしめきりに見える（実際はページの有効期限）ので、しめきりがあればそれを、なければ「ページは〜まで」と書く（B-048）
+  const until = decision ? "" : poll.deadline ? deadlineText(poll) : `ページは${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
+  $("poll-info").textContent = [answered, until].filter(Boolean).join("・");
 }
 
 async function api(path, { method = "GET", body } = {}) {
@@ -1049,7 +1071,7 @@ function addDateInput(value) {
   // 曜日が欄の下の行に回ったときは「12/11(金) 19:00」と日時をすべて書く（B-042）
   const dow = el("span", { className: "dow", ariaHidden: "true" });
   const row = el("div", { className: "date-row" }, input, dow,
-    el("button", { type: "button", className: "chip", textContent: "✕", ariaLabel: "この日程を消す", onclick: () => { dateRows.unobserve(row); row.remove(); } }));
+    el("button", { type: "button", className: "chip", textContent: "✕", ariaLabel: "この日程を消す", onclick: () => { dateRows.unobserve(row); row.remove(); fillDeadlineOptions(); } }));
   row.showDow = () => {
     const ok = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(input.value);
     // いったん「(金)」の形に戻して、欄の横に収まるかを測る（測る間は描かれないので、ちらつかない）
@@ -1061,9 +1083,36 @@ function addDateInput(value) {
     }
   };
   for (const type of ["input", "change"]) input.addEventListener(type, row.showDow);
+  input.addEventListener("change", fillDeadlineOptions);
   $("date-inputs").append(row);
+  fillDeadlineOptions();
   row.showDow();
   dateRows.observe(row);
+}
+
+// 回答のしめきりの選択肢（B-048）：明日〜2週間後と「最初の日程の前日」。最初の日程の日より後は出さない。
+// 決めておくと、受け取った人に「いつまでに」が伝わり、過ぎたら幹事に「決めましょう」と出る
+function fillDeadlineOptions() {
+  const select = $("share-deadline");
+  const prev = select.value;
+  const today = jstToday();
+  const first = [...$("date-inputs").querySelectorAll("input")].map((i) => i.value.slice(0, 10)).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v)).sort()[0];
+  const days = new Map();
+  for (const [n, label] of [[1, "明日"], [2, "2日後"], [3, "3日後"], [7, "1週間後"], [14, "2週間後"]]) days.set(addDays(today, n), label);
+  if (first) {
+    const before = addDays(first, -1);
+    if (before >= today) days.set(before, "最初の日程の前日");
+    if (first <= addDays(today, 1)) days.set(today, "今日");
+  }
+  const ok = [...days].filter(([d]) => !first || d <= first).sort(([a], [b]) => a.localeCompare(b));
+  select.replaceChildren(el("option", { value: "", textContent: "決めない" }),
+    ...ok.map(([d, label]) => el("option", { value: d, textContent: `${fmtDay(d)}（${label}）` })));
+  // 前に選んでいたものが残っていればそのまま。なければ3日後（最初の日程が近ければ、その前日まで）
+  const keep = ok.find(([d]) => d === prev);
+  if (keep || (prev === "" && select.dataset.touched)) { select.value = prev; return; }
+  const three = addDays(today, 3);
+  const pick = ok.filter(([d]) => d <= three && (!first || d < first)).pop() ?? ok[0];
+  select.value = pick ? pick[0] : "";
 }
 
 // 日程の行の幅が変わったら（ダイアログを開いた・文字の大きさが変わった）、曜日だけか日時すべてかを出し直す（B-042）
@@ -1073,6 +1122,9 @@ function openShareDialog() {
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   if (!ids.length) return toast("投票にできるのはホットペッパーに載っている店だけです");
   $("date-inputs").replaceChildren();
+  delete $("share-deadline").dataset.touched;
+  $("share-deadline").value = "";
+  fillDeadlineOptions();
   $("share-name").value = storage.get("tabekurabe.lastTitle") ?? "";
   $("share-dialog").showModal();
   $("share-name").focus();
@@ -1085,7 +1137,8 @@ async function createPoll(e) {
   const ids = [...shortlist.values()].filter((s) => s.hotpepper).map((s) => s.id);
   try {
     const dates = [...$("date-inputs").querySelectorAll("input")].map((i) => i.value).filter(Boolean);
-    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken, dates } });
+    const deadline = $("share-deadline").value || null;
+    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken, dates, deadline } });
     storage.set("tabekurabe.lastTitle", title);
     $("share-dialog").close();
     if ($("compare").open) $("compare").close();
@@ -1542,6 +1595,7 @@ if (window.visualViewport) {
 }
 $("share-form").addEventListener("submit", createPoll);
 $("add-date").addEventListener("click", () => addDateInput());
+$("share-deadline").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
 $("comment-form").addEventListener("submit", sendComment);

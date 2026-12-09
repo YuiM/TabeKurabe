@@ -179,7 +179,7 @@ test("DB：列を追加する前に作られた DB もそのまま使える", as
   old.close();
   const db = openDb(file);
   const cols = db.prepare("PRAGMA table_info(polls)").all().map((c) => c.name);
-  assert.ok(cols.includes("owner") && cols.includes("decided_shop"));
+  assert.ok(cols.includes("owner") && cols.includes("decided_shop") && cols.includes("deadline"));
   db.close();
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
@@ -329,4 +329,38 @@ test("いちばん票の多い店（leadingShops）：同点は複数、票が�
   const decided = await (await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: OWNER, shopId: "demo-hp-2", date: dates[1] }))).json();
   assert.equal(decided.decided, "demo-hp-2");
   assert.equal(decided.decidedDate, dates[1]);
+});
+
+test("しめきり：作成時に日付を選べ、その日の終わりを過ぎると pastDeadline になる（答えるのはそのまま可）", async (t) => {
+  let now = Date.parse("2026-12-09T15:00:00+09:00");
+  const app = await start({ clock: () => now });
+  t.after(app.close);
+  const create = (body) => fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"], voter: VOTER_A, ...body }));
+  const dates = ["2026-12-18T19:00", "2026-12-19T19:00"];
+  const bad = async (deadline, why) => assert.equal((await create({ dates, deadline })).status, 400, why);
+  await bad("2026-12-08", "昨日");
+  await bad("2026-12-19", "いちばん早い候補の日より後");
+  await bad("2026-02-30", "存在しない日付");
+  await bad("2026/12/12", "形式違い");
+  await bad(20261212, "文字列でない");
+  assert.equal((await create({ deadline: "2027-02-08" })).status, 400, "60日より先");
+  assert.equal((await create({ deadline: "2026-12-09" })).status, 201, "今日は可");
+  assert.equal((await create({ dates, deadline: "2026-12-18" })).status, 201, "候補の当日は可");
+
+  const { id } = await (await create({ dates, deadline: "2026-12-12" })).json();
+  const get = async () => (await fetch(`${app.base}/api/polls/${id}`)).json();
+  let poll = await get();
+  assert.equal(poll.deadline, "2026-12-12");
+  assert.equal(poll.pastDeadline, false);
+  now = Date.parse("2026-12-12T23:59:00+09:00");
+  assert.equal((await get()).pastDeadline, false, "しめきりの日のうちは過ぎていない");
+  now = Date.parse("2026-12-13T00:00:00+09:00");
+  assert.equal((await get()).pastDeadline, true);
+  const late = await fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter: VOTER_B, name: "おそめ", answers: { "2026-12-18T19:00": "yes" } }));
+  assert.equal(late.status, 200, "しめきり後も答えられる（目安）");
+
+  const none = await (await create({ dates })).json();
+  poll = await (await fetch(`${app.base}/api/polls/${none.id}`)).json();
+  assert.equal(poll.deadline, null);
+  assert.equal(poll.pastDeadline, false);
 });
