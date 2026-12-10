@@ -83,6 +83,7 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline FROM polls WHERE id = ? AND created_at >= ?"),
     decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
     decideDate: db.prepare("UPDATE polls SET decided_date = ? WHERE id = ?"),
+    setDeadline: db.prepare("UPDATE polls SET deadline = ? WHERE id = ?"),
     answers: db.prepare("SELECT voter, name, answers FROM availability WHERE poll_id = ? ORDER BY updated_at"),
     countAnswerers: db.prepare("SELECT COUNT(*) AS n FROM availability WHERE poll_id = ?"),
     hasAnswerer: db.prepare("SELECT 1 FROM availability WHERE poll_id = ? AND voter = ?"),
@@ -187,6 +188,19 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         db.exec("ROLLBACK");
         throw e;
       }
+    },
+
+    // 幹事があとから回答のしめきりを変える・延ばす・なくす（null）（B-054）。決め方は作るときと同じ
+    // （今日から60日以内・いちばん早い日程の候補の日まで）。店も日程も決まったあとは変えられない
+    setDeadline(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const me = requireVoter(input?.voter);
+      if (!row.owner || me !== row.owner) throw new HttpError(403, "しめきりを変えられるのは投票を作った人だけです");
+      const dates = JSON.parse(row.dates ?? "[]");
+      if (row.decided_shop && (!dates.length || row.decided_date)) throw new HttpError(409, "決定済みです");
+      if (!input || !Object.hasOwn(input, "deadline")) throw new HttpError(400, "deadline を指定してください");
+      stmt.setDeadline.run(cleanDeadline(input.deadline, dates, clock()), row.id);
     },
 
     // 日程の都合（○△×）を答える。日程が決まったら締め切る

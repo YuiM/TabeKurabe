@@ -93,6 +93,27 @@ paths:
       responses:
         "200": { description: 決定後の集計 }
         "403": { description: 作った人ではない }
+  /api/polls/{id}/deadline:
+    put:
+      summary: 幹事（投票を作った人）があとから回答のしめきりを変える・延ばす。null ならしめきりをなくす。店も日程も決まったあとは不可
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter, deadline]
+              properties:
+                # スキャンでは幹事のトークンで成功させ、検査を深くする（しめきりを変えても投票は締め切られない）
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                deadline: { type: string, nullable: true, description: 日本時間の日付。今日から60日以内で、いちばん早い日程の候補の日まで, example: "DAY_1" }
+      responses:
+        "200": { description: 変更後の投票 }
+        "400": { description: 入力エラー・範囲外の日付 }
+        "403": { description: 作った人ではない }
+        "409": { description: 決定済み }
   /api/polls/{id}/shops:
     put:
       summary: 幹事（投票を作った人）があとから候補の店を足す（合わせて6店まで。決定後は不可）

@@ -364,3 +364,38 @@ test("しめきり：作成時に日付を選べ、その日の終わりを過�
   assert.equal(poll.deadline, null);
   assert.equal(poll.pastDeadline, false);
 });
+
+test("しめきりの変更：幹事だけが、あとから変える・延ばす・なくせる。過ぎたあとに延ばすと pastDeadline が戻る（B-054）", async (t) => {
+  let now = Date.parse("2026-12-09T15:00:00+09:00");
+  const app = await start({ clock: () => now });
+  t.after(app.close);
+  const dates = ["2026-12-18T19:00", "2026-12-19T19:00"];
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"], voter: VOTER_A, dates, deadline: "2026-12-10" }))).json();
+  const put = (body) => fetch(`${app.base}/api/polls/${id}/deadline`, json("PUT", body));
+  assert.equal((await put({ voter: VOTER_B, deadline: "2026-12-12" })).status, 403, "幹事以外");
+  assert.equal((await put({ voter: VOTER_A })).status, 400, "deadline がない");
+  assert.equal((await put({ voter: VOTER_A, deadline: "2026-12-19" })).status, 400, "いちばん早い候補の日より後");
+  assert.equal((await put({ voter: VOTER_A, deadline: "2026-12-08" })).status, 400, "昨日");
+  assert.equal((await put({ voter: VOTER_A, deadline: "12/12" })).status, 400, "形式違い");
+
+  now = Date.parse("2026-12-11T09:00:00+09:00");
+  let r = await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": VOTER_A } });
+  assert.equal((await r.json()).pastDeadline, true);
+  r = await put({ voter: VOTER_A, deadline: "2026-12-14" });
+  assert.equal(r.status, 200);
+  let poll = await r.json();
+  assert.equal(poll.deadline, "2026-12-14");
+  assert.equal(poll.pastDeadline, false, "延ばしたら、まだ過ぎていない");
+  assert.equal(poll.isOwner, true);
+
+  poll = await (await put({ voter: VOTER_A, deadline: null })).json();
+  assert.equal(poll.deadline, null, "なくせる");
+  assert.equal((await put({ voter: VOTER_A, deadline: "2026-12-13" })).status, 200, "なくしたあとで決め直せる");
+
+  // 店だけ決まっても日程が残っていれば変えられる。両方決まったら変えられない
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0" }));
+  assert.equal((await put({ voter: VOTER_A, deadline: "2026-12-15" })).status, 200);
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, date: dates[0] }));
+  assert.equal((await put({ voter: VOTER_A, deadline: "2026-12-16" })).status, 409);
+  assert.equal((await fetch(`${app.base}/api/polls/AAAAAAAAAAAAAAAA/deadline`, json("PUT", { voter: VOTER_A, deadline: null }))).status, 404);
+});
