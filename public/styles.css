@@ -439,7 +439,13 @@ a.route { color: var(--open); }
 /* ラベルと値を2列にして、値が折り返してもラベルの下に回り込まない（B-050） */
 .poll-plan li { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: .5em; align-items: baseline; }
 .poll-plan li strong { color: var(--muted); font-size: .85rem; }
-.poll-plan .hint.plan-deadline { margin: 0 0 6px; }
+/* しめきりの行（B-054）：文と「しめきりを変える」。押すと選ぶ欄と保存・やめる */
+.poll-plan .plan-deadline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; }
+.poll-plan .plan-deadline .hint { margin: 0; }
+.poll-plan .plan-deadline .chip { min-height: 44px; }
+.poll-plan .plan-deadline-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; }
+.poll-plan .plan-deadline-edit select { font: inherit; font-size: max(16px, 1rem); min-height: 44px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+.poll-plan .plan-remind { margin: 0 0 8px; color: var(--accent); font-weight: 700; }
 /* しめきりを過ぎたら、決めどきだと分かるよう朱の枠にする（B-048） */
 .poll-plan.due { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
 .poll-plan.due h3 { color: var(--accent); }

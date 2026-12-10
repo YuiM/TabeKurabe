@@ -225,6 +225,14 @@ export function createApp({
       polls.comment(cm[1], input);
       return polls.get(cm[1], input.voter);
     }
+    const dl = p.match(/^\/api\/polls\/([^/]+)\/deadline$/);
+    if (dl) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.setDeadline(dl[1], input);
+      return polls.get(dl[1], input.voter);
+    }
     const d = p.match(/^\/api\/polls\/([^/]+)\/decision$/);
     if (d) {
       allow("PUT");
