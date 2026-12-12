@@ -297,7 +297,7 @@ footer a { color: inherit; }
 .chip.similar { gap: 0; } /* 「近くの」と「似たお店」を続けて読ませる（B-025） */
 /* 受け取った人の「LINEでほかの人にも送る」は普通の札。文字が大きいときは折り返す（B-022） */
 #line-share { text-decoration: none; white-space: normal; }
-.facts .party { font-weight: 700; color: var(--accent); }
+.facts .party, .facts .lunch-price { font-weight: 700; color: var(--accent); }
 a.route { color: var(--open); }
 .map-popup a.route { color: #15803d; }
 

@@ -401,3 +401,33 @@ test("日時を指定して探す：その日時の営業状態で判定し、�
     assert.equal((await fetch(`${app.base}/api/search?keyword=x&at=${encodeURIComponent(bad)}`)).status, 400, bad);
   }
 });
+
+test("ランチで探す：昼の値段と、その日に昼を開けているかを返し、昼を開けていない店は後ろへ（B-055）", async (t) => {
+  // 2026-12-12（土）12:00 JST
+  const clock = () => Date.parse("2026-12-12T12:00:00+09:00");
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} });
+    return Response.json({ results: { shop: [
+      { id: "J000000001", name: "平日だけランチ", lat: "33.59", lng: "130.40", lunch: "あり", open: "月～金: 11:30～15:00 17:00～23:00 土、日: 17:00～23:00", budget: { name: "3001～4000円", average: "3,001～4,000円" } },
+      { id: "J000000002", name: "毎日ランチ", lat: "33.59", lng: "130.41", lunch: "あり", open: "月～日: 11:00～22:00", budget: { name: "1501～2000円", average: "ランチ ～999円(税込)/ディナー～3,990円(税込)" } },
+      { id: "J000000003", name: "時間不明", lat: "33.59", lng: "130.42", lunch: "あり", open: "" },
+    ] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch, clock });
+  t.after(app.close);
+  const body = await (await fetch(`${app.base}/api/search?keyword=x&filters=lunch`)).json();
+  assert.deepEqual(body.results.map((r) => r.name), ["毎日ランチ", "時間不明", "平日だけランチ"]);
+  assert.deepEqual(body.results.map((r) => r.lunch?.label ?? null), ["ランチ 11:00から（通し営業）", null, "今日はランチ営業なし"]);
+  assert.equal(body.results[0].hotpepper.lunchBudget, "〜999円");
+  assert.equal(body.results[2].hotpepper.lunchBudget, null);
+  // ランチで探していないときは付けない・並べ替えない
+  const plain = await (await fetch(`${app.base}/api/search?keyword=x`)).json();
+  assert.equal(plain.results[0].name, "平日だけランチ");
+  assert.equal("lunch" in plain.results[0], false);
+  // 比較表で取り直す（ids）ときも付けるが、並び順は指定どおり
+  const ids = await (await fetch(`${app.base}/api/search?ids=J000000001,J000000002`)).json();
+  assert.deepEqual(ids.results.map((r) => [r.name, r.lunch?.open]), [["平日だけランチ", false], ["毎日ランチ", true]]);
+  // 日時を指定したときは「この日は」
+  const future = await (await fetch(`${app.base}/api/search?keyword=x&filters=lunch&at=2026-12-14T12:00`)).json();
+  assert.equal(future.results.find((r) => r.name === "平日だけランチ").lunch.label, "ランチ 11:30〜15:00");
+});
