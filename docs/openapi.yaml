@@ -32,7 +32,7 @@ paths:
         - { name: at, in: query, description: この日時（日本時間）の営業状態で判定する。なければ今, schema: { type: string }, example: "DATE_1" }
         - { name: page, in: query, description: 2以降で続きを取得（100件ずつ、10ページまで）, schema: { type: integer, minimum: 1, maximum: 10 }, example: 1 }
       responses:
-        "200": { description: 検索結果 }
+        "200": { description: 検索結果（hotpepper.lunchBudget＝平均予算の文から取り出した昼の値段。filters に lunch があるとき・ids で取り直すときは lunch＝その日に昼を開けているか（open・text・label）を付け、昼を開けていない店を後ろに並べる） }
         "400": { description: 入力エラー }
         "429": { description: 回数制限 }
   /api/areas:

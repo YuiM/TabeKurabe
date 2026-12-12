@@ -111,3 +111,24 @@ export function openStatus(openText, closeText, now = Date.now(), { future = fal
   if (closedDays(closeText).has(day) || [...schedule.keys()].some((k) => typeof k === "number")) return { state: "closed", label: future ? "定休日" : "本日定休", today: todayText };
   return { state: "unknown", label: null, today: null };
 }
+
+// ランチの営業（B-055）：その日の営業時間帯のうち、昼（11:00〜14:00）にかかるもの。
+// 「ランチあり」の店でも、土日や定休日は昼を開けていないことがある（夕方から開く）ので、その日に昼を開けているかを返す。
+// 戻り値：{ open: true, text: "11:30〜15:00", label } / { open: false, label } / 読めなければ null
+const LUNCH_FROM = 11 * 60, LUNCH_TO = 14 * 60;
+export function lunchStatus(openText, closeText, now = Date.now(), { future = false } = {}) {
+  const schedule = parseHours(openText);
+  if (!schedule) return null;
+  const jst = new Date(now + JST);
+  const ranges = rangesOn(schedule, jst).filter(([s, e]) => s < LUNCH_TO && e > LUNCH_FROM);
+  if (ranges.length) {
+    const text = ranges.map(([s, e]) => `${fmt(s)}〜${fmt(e)}`).join(" / ");
+    // 夜まで通しで開けている店（11:00〜23:00 など）は、閉店の時刻より「何時から昼に入れるか」が知りたい
+    const [s, e] = ranges[0];
+    return { open: true, text, label: ranges.length === 1 && e > 16 * 60 ? `ランチ ${fmt(s)}から（通し営業）` : `ランチ ${text}` };
+  }
+  // その日の営業時間帯が分からない（曜日の指定に当てはまらない・定休日の書き方が読めない）ときは言わない
+  const known = rangesOn(schedule, jst).length > 0 || closedDays(closeText).has(jst.getUTCDay()) || [...schedule.keys()].some((k) => typeof k === "number");
+  if (!known) return null;
+  return { open: false, label: future ? "この日はランチ営業なし" : "今日はランチ営業なし" };
+}

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { searchHotpepper, FILTERS, GENRES, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
 import { createAreaResolver, createAreaSuggester } from "./areas.js";
-import { openStatus } from "./hours.js";
+import { lunchStatus, openStatus } from "./hours.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
 import { mergeResults, sortResults } from "./merge.js";
@@ -156,8 +156,17 @@ export function createApp({
     // 営業中かどうかは時刻で変わるので、キャッシュした結果にも毎回付け直す
     function withStatus(o) {
       const when = input.at ? Date.parse(`${input.at}:00+09:00`) : clock();
-      let list = o.results.map((r) => (r.hotpepper ? { ...r, hours: openStatus(r.hotpepper.open, r.hotpepper.close, when, { future: Boolean(input.at) }) } : r));
+      const future = Boolean(input.at);
+      const lunch = input.filters.includes("lunch");
+      let list = o.results.map((r) => (r.hotpepper ? {
+        ...r,
+        hours: openStatus(r.hotpepper.open, r.hotpepper.close, when, { future }),
+        // ランチで探しているとき・比較表で店を取り直すとき（ids）は、その日に昼を開けているか（B-055）
+        ...((lunch || input.ids.length > 0) && { lunch: lunchStatus(r.hotpepper.open, r.hotpepper.close, when, { future }) }),
+      } : r));
       if (input.openNow) list = list.filter((r) => r.hours?.state === "open");
+      // 「ランチあり」でも、その日は昼を開けていない店（土日は夕方からなど）は後ろへ。共有リンク（ids）の順は変えない
+      if (lunch && !input.ids.length) list = [...list.filter((r) => r.lunch?.open !== false), ...list.filter((r) => r.lunch?.open === false)];
       return { ...o, results: list, at: input.at };
     }
   }

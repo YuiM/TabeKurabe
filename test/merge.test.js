@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeName, isSameShop, mergeResults, sortResults } from "../server/merge.js";
-import { rangeCode } from "../server/sources/hotpepper.js";
+import { lunchPrice, rangeCode } from "../server/sources/hotpepper.js";
 import { externalLinks, coreName } from "../server/sources/links.js";
 
 test("店名の正規化：全角・空白・カッコ内の読みを無視する", () => {
@@ -101,4 +101,18 @@ test("予算が安い順：予算区分の上限で並べ、予算が分から�
     { id: "d", sources: ["google"] },
   ];
   assert.deepEqual(sortResults(items, "budget").map((i) => i.id), ["c", "a", "b", "d"]);
+});
+
+test("平均予算の文からランチの値段だけを取り出す（B-055）", () => {
+  assert.equal(lunchPrice("ランチ ～999円(税込)/ディナー～3,990円(税込)"), "〜999円");
+  assert.equal(lunchPrice("通常平均：2980円/宴会平均：4000円/ランチ平均：900円"), "900円");
+  assert.equal(lunchPrice("lunch：2500円 dinner：4500円"), "2,500円");
+  assert.equal(lunchPrice("ランチ1000円～、ディナー3000円～"), "1,000円〜");
+  assert.equal(lunchPrice("ランチ：1000～1500円"), "1,000〜1,500円");
+  assert.equal(lunchPrice("昼：1000円 夜：3000円"), "1,000円");
+  // ランチの値段がない・円が付いていない数字は使わない
+  assert.equal(lunchPrice("3,001～4,000円　【コース】3,980円～"), null);
+  assert.equal(lunchPrice("ランチ営業 11時～"), null);
+  assert.equal(lunchPrice("ランチ 1000～"), null);
+  assert.equal(lunchPrice(null), null);
 });

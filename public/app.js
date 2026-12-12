@@ -311,10 +311,16 @@ function openMylist() {
 function card(shop) {
   const g = shop.google, hp = shop.hotpepper;
   // いちばん知りたい「開いているか・いくらか・どれくらい遠いか」を1行に
+  // ランチで探しているときは、その日に昼を開けているかと昼の値段を先に出す（ホットペッパーの「予算」は夜の区分。B-055）
+  const lunch = activeFilters.has("lunch") && shop.lunch;
+  const lunchPrice = activeFilters.has("lunch") && hp?.lunchBudget;
   const facts = [
-    hoursBadge(shop.hours),
+    lunch && el("span", { className: `status ${lunch.open ? "open" : "closed"}`, textContent: lunch.label }),
+    // 昼を開けていて今も営業中なら、緑の札が2つ並ぶだけなので営業中の札は省く
+    !(lunch?.open && shop.hours?.state === "open") && hoursBadge(shop.hours),
     g?.rating != null && el("span", { className: "stars", textContent: `★${g.rating.toFixed(1)}` }),
-    hp?.budget && el("span", { textContent: hp.budget.replace(/～/g, "〜") }),
+    lunchPrice && el("span", { className: "lunch-price", textContent: `ランチ${lunchPrice}` }),
+    hp?.budget && el("span", { textContent: `${activeFilters.has("lunch") ? "夜 " : ""}${hp.budget.replace(/～/g, "〜")}` }),
     g?.price && !hp?.budget && el("span", { textContent: g.price }),
     g?.openNow != null && !shop.hours && el("span", { textContent: g.openNow ? "営業中" : "営業時間外" }),
     shop.distance != null && el("span", { textContent: distanceText(shop.distance) }),
@@ -475,7 +481,9 @@ const ROWS = [
   ["禁煙", (s) => s.hotpepper?.nonSmoking],
   ["カード", (s) => yn(s.hotpepper?.features?.card)],
   ["23時以降", (s) => yn(s.hotpepper?.features?.midnight)],
-  ["ランチ", (s) => yn(s.hotpepper?.features?.lunch)],
+  // ランチの有無に、その日の昼の営業時間と昼の値段を添える（B-055）
+  ["ランチ", (s) => s.hotpepper?.features?.lunch !== true ? yn(s.hotpepper?.features?.lunch)
+    : ["○", s.lunch?.open === false ? s.lunch.label : s.lunch?.text, s.hotpepper?.lunchBudget].filter(Boolean).join("・")],
   ["貸切", (s) => yn(s.hotpepper?.features?.charter)],
   ["食べ放題", (s) => yn(s.hotpepper?.features?.free_food)],
   ["座敷", (s) => yn(s.hotpepper?.features?.tatami)],
@@ -1410,8 +1418,10 @@ function currentAt() {
   if (!v) return null;
   if (v === "custom") return $("when-custom").value || null;
   const d = new Date(Date.now() + 9 * 3600000 + (v === "tomorrow" ? 86400000 : 0));
-  return `${d.toISOString().slice(0, 10)}T19:00`;
+  return `${d.toISOString().slice(0, 10)}T${whenHour()}`;
 }
+// ランチで探しているときは「今日・明日」を昼の 12:00 で見る（明日のランチを前の晩に探す人のため。B-056）
+const whenHour = () => (activeFilters.has("lunch") ? "12:00" : "19:00");
 
 async function search({ more = false, collapse = false } = {}) {
   const params = more ? new URLSearchParams(currentParams) : buildParams();
@@ -1478,6 +1488,7 @@ function updateOptionsCount() {
   // 日時を指定したら「営業中」チップは「その時間に営業」
   const chip = [...$("filters").children].find((c) => c.dataset.key === OPEN_NOW);
   if (chip) chip.textContent = $("when").value ? "その時間に営業" : "営業中";
+  for (const o of $("when").options) if (o.value === "today" || o.value === "tomorrow") o.textContent = `${o.value === "today" ? "今日" : "明日"} ${whenHour()}`;
   $("options-count").textContent = n ? `（${n}）` : "";
 }
 

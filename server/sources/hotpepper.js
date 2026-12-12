@@ -100,6 +100,27 @@ function detail(v) {
   return text.length > 40 ? `${text.slice(0, 40)}…` : text;
 }
 
+// 平均予算の文から、ランチの値段だけを取り出す（B-055）。ホットペッパーの「予算」は夜の区分なので、
+// ランチで探す人には「ランチ ～999円」「ランチ平均：900円」「lunch：2500円」のように店が書いた昼の値段を見せる。
+// 例：「ランチ ～999円(税込)/ディナー～3,990円」→「〜999円」、「ランチ1000円～」→「1,000円〜」、「ランチ：1000～1500円」→「1,000〜1,500円」
+const yen = (v) => {
+  const n = Number(v.replace(/,/g, ""));
+  return n >= 100 && n <= 30000 ? n.toLocaleString("ja-JP") : null;
+};
+export function lunchPrice(average) {
+  if (!average) return null;
+  const t = String(average).normalize("NFKC").replace(/[〜～~]/g, "~");
+  const m = t.match(/(?:ランチ|lunch|昼)[^\d~円/／]{0,8}?(~\s*)?(\d[\d,]*)\s*(円)?\s*(?:~\s*(\d[\d,]*)\s*(円)?|(~))?/i);
+  if (!m || !(m[3] || m[5])) return null; // 「円」が付いていない数字（時間・人数など）は使わない
+  const from = yen(m[2]);
+  if (!from) return null;
+  if (m[4]) {
+    const to = yen(m[4]);
+    return to ? `${from}〜${to}円` : null;
+  }
+  return `${m[1] ? "〜" : ""}${from}円${m[6] ? "〜" : ""}`;
+}
+
 function toEntry(s) {
   return {
     source: "hotpepper",
@@ -115,6 +136,7 @@ function toEntry(s) {
       url: s.urls?.pc ?? null,
       budget: s.budget?.name || null,
       budgetAverage: s.budget?.average || null,
+      lunchBudget: lunchPrice(s.budget?.average),
       budgetMax: BUDGET_MAX[s.budget?.code] ?? null,
       budgetMin: BUDGET_MIN[s.budget?.code] ?? null,
       catch: s.catch || null,
