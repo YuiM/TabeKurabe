@@ -12,6 +12,11 @@ description: 食べくらべを5人のペルソナ（docs/personas.md）にな�
 - `git checkout main && git pull --ff-only`（週次の改善では `weekly-improve` が作ったブランチの上で行う）
 - `docs/personas.md` と `docs/backlog.md`、前回の `docs/user-tests/` の記録を読む（前回の指摘が直ったかも見る）
 - サーバーを起動：`.claude/launch.json` の `tabekurabe` を preview_start（実データ。`.env` のキーを使う）
+  - **無人の定期実行では preview_start が断られる**（2026-12-12）。そのときは Bash のバックグラウンドで `node --env-file-if-exists=.env server/index.js` を起動し、アプリ内ブラウザの navigate で `http://127.0.0.1:3100/` を開く。終わったら TaskStop で止め、`lsof -i :3100 -sTCP:LISTEN` で空いたことを確かめる
+  - アプリ内ブラウザは `confirm()` に自動で「キャンセル」を返す（決定・削除が進まない）。決定を試すときは javascript_tool で `window.confirm = (m) => (msg = m, true)` にしてから押し、確認の文面も記録する
+  - アプリ内ブラウザでは Service Worker が登録できず、コンソールに「An unknown error occurred when fetching the script」が出る。アプリの不具合ではない（Service Worker が関わる確認＝B-049 などはシミュレーターで）
+  - 投票を受け取る側は、同じブラウザでは localStorage の `tabekurabe.voter`（と `tabekurabe.name`）を退避して消し、再読み込みすると別人になれる。終わったら戻す
+  - 検索結果の件数・地名の正しさ・条件ごとの件数は、画面より `/api/search?keyword=…&filters=…`（`results` の件数と `address`）を node の fetch でまとめて見るほうが速い
 - 結果の記録先：`docs/user-tests/YYYY-MM-DD.md`（日付は JST の今日）
 
 ## 2. 5人のシナリオを順に行う
@@ -34,6 +39,8 @@ description: 食べくらべを5人のペルソナ（docs/personas.md）にな�
 - 終わったら P5 の文字の大きさと viewport を戻す（resize_window の desktop）
 
 ## 3. 記録（docs/user-tests/YYYY-MM-DD.md）
+
+- 土曜の週の振り返りでは「目指す姿の数値」の表も書く：検索 → 投票を送るまでのタップ数、幹事が決めるまでのタップ数、受け取った人の回答のタップ数、地名検索の件数と範囲外の件数（基準は 2026-12-12b）
 
 ```markdown
 # ユーザーテスト YYYY-MM-DD
