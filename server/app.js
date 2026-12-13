@@ -87,6 +87,20 @@ export function parseQuery(searchParams) {
   return { query: q };
 }
 
+// 条件を1つだけ外した検索の一覧（B-058）。key は画面で「何を外すか」を表す。
+// API の呼び出しが増えすぎないよう、外す候補は RELAX_MAX 個まで（人数・ジャンル・予算・営業中を先に、こだわり条件は選んだ順）
+export const RELAX_MAX = 8;
+export function relaxVariants(q) {
+  const out = [];
+  if (q.party !== null) out.push({ key: "party", query: { ...q, party: null } });
+  if (q.genre !== null) out.push({ key: "genre", query: { ...q, genre: null } });
+  if (q.budgetMax !== null) out.push({ key: "budget_max", query: { ...q, budgetMax: null } });
+  if (q.budgetMin !== null) out.push({ key: "budget_min", query: { ...q, budgetMin: null } });
+  if (q.openNow) out.push({ key: "open_now", query: { ...q, openNow: false } });
+  for (const f of q.filters) out.push({ key: `filter:${f}`, query: { ...q, filters: q.filters.filter((x) => x !== f) } });
+  return out.slice(0, RELAX_MAX);
+}
+
 export function createApp({
   hotpepperKey, googleKey, fetch = globalThis.fetch, logger = console,
   db = openDb(":memory:"), trustProxy = false, limitScale = 1, clock = () => Date.now(),
@@ -107,7 +121,26 @@ export function createApp({
     search: createRateLimiter({ limit: 30 * limitScale, windowMs: 60_000, clock }),
     pollCreate: createRateLimiter({ limit: 20 * limitScale, windowMs: 60 * 60_000, clock }),
     vote: createRateLimiter({ limit: 60 * limitScale, windowMs: 10 * 60_000, clock }),
+    // 条件を1つずつ外した件数（B-058）は、1回でホットペッパーを条件の数だけ呼ぶので、検索より少なくする
+    relax: createRateLimiter({ limit: 10 * limitScale, windowMs: 60_000, clock }),
   };
+
+  // 0件・少ないとき、条件を1つずつ外したら何店になるか（B-058）。各検索は search() のキャッシュを使う
+  async function relax(input) {
+    const q = { ...input, page: 1 };
+    const variants = relaxVariants(q);
+    const counts = await Promise.all(variants.map(async ({ key, query }) => {
+      try {
+        const r = await search(query);
+        // 取れなかった情報源があるときは件数が当てにならないので出さない
+        if (!r.status.every((s) => s.ok)) return null;
+        return { key, count: r.results.length, more: r.hasMore };
+      } catch {
+        return null;
+      }
+    }));
+    return { options: counts.filter(Boolean) };
+  }
 
   async function search(input) {
     const cacheKey = JSON.stringify(input);
@@ -194,6 +227,15 @@ export function createApp({
       if (error) throw new HttpError(400, error);
       limit(limits.search, req);
       return search(query);
+    }
+    if (p === "/api/search/relax") {
+      allow("GET", "HEAD");
+      const { query, error } = parseQuery(url.searchParams);
+      if (error) throw new HttpError(400, error);
+      if (query.ids.length) throw new HttpError(400, "ids は指定できません");
+      limit(limits.search, req);
+      limit(limits.relax, req);
+      return relax(query);
     }
     if (p === "/api/areas") {
       allow("GET", "HEAD");

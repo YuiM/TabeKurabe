@@ -172,6 +172,12 @@ a.tabelog { color: var(--tabelog); } a.ikyu { color: var(--ikyu); }
 .empty { text-align: center; padding: 28px 16px; background: var(--card); border: 1px dashed var(--line); border-radius: var(--radius); }
 .empty-title { margin: 0; font-weight: 700; }
 .empty .hint { margin: 6px 0 12px; }
+/* 条件を1つ外したときの件数（B-058） */
+.relax { text-align: center; }
+li.relax { padding: 16px; background: var(--card); border: 1px dashed var(--line); border-radius: var(--radius); }
+.empty .relax { margin: 0 0 12px; }
+.relax-title { margin: 0 0 8px; font-weight: 700; }
+.relax-chip { white-space: normal; text-align: left; }
 
 .more { display: block; margin: 0 auto 24px; min-height: 44px; padding: 8px 28px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: var(--card); color: var(--accent); font-weight: 700; }
 .more[hidden] { display: none; }
@@ -234,6 +240,7 @@ footer a { color: inherit; }
 .voter label { max-width: 100%; }
 .poll-info { color: var(--muted); font-size: .8rem; margin-right: auto; }
 .vote { font: inherit; min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); }
+.vote .count { white-space: nowrap; } /* 「（0票）」の途中で折り返さない（B-061） */
 .vote[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .compare td.lead { background: var(--accent-soft) !important; }
 .compare td.lead .vote::before { content: "👑 "; }
@@ -277,7 +284,7 @@ footer a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-.results .empty { grid-column: 1 / -1; }
+.results .empty, .results .relax { grid-column: 1 / -1; }
 [tabindex="-1"]:focus { outline: none; }
 
 /* 地図：まとめたマーカー */

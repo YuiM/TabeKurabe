@@ -35,6 +35,22 @@ paths:
         "200": { description: 検索結果（hotpepper.lunchBudget＝平均予算の文から取り出した昼の値段。filters に lunch があるとき・ids で取り直すときは lunch＝その日に昼を開けているか（open・text・label）を付け、昼を開けていない店を後ろに並べる） }
         "400": { description: 入力エラー }
         "429": { description: 回数制限 }
+  /api/search/relax:
+    get:
+      summary: 0件・少ないときに、条件を1つずつ外したら何店になるか（B-058）。パラメータは /api/search と同じ（ids は不可）。人数・ジャンル・予算・営業中・こだわり条件の順に8個まで。1分に10回まで
+      parameters:
+        - { name: keyword, in: query, schema: { type: string, maxLength: 100 }, example: 渋谷 }
+        - { name: filters, in: query, description: カンマ区切りのこだわり条件, schema: { type: string }, example: "private_room,parking" }
+        - { name: budget_max, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 10000 }
+        - { name: budget_min, in: query, schema: { type: integer, minimum: 500, maximum: 100000 }, example: 3000 }
+        - { name: open_now, in: query, schema: { type: string, enum: ["1"] }, example: "1" }
+        - { name: party, in: query, schema: { type: integer, minimum: 2, maximum: 200 }, example: 10 }
+        - { name: genre, in: query, schema: { type: string, enum: ["G001","G002","G003","G004","G005","G006","G007","G008","G009","G010","G011","G012","G013","G014","G015","G016","G017"] }, example: "G001" }
+        - { name: at, in: query, schema: { type: string }, example: "DATE_1" }
+      responses:
+        "200": { description: "options＝[{ key（party・genre・budget_max・budget_min・open_now・filter:<条件>）, count＝外したときの1ページ目の店の数, more＝さらにあるか }]。取れなかった検索は含めない" }
+        "400": { description: 入力エラー }
+        "429": { description: 回数制限 }
   /api/areas:
     get:
       summary: 地名の入力候補（ホットペッパーの中・小エリアから最大8件）
