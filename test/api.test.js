@@ -431,3 +431,40 @@ test("ランチで探す：昼の値段と、その日に昼を開けている�
   const future = await (await fetch(`${app.base}/api/search?keyword=x&filters=lunch&at=2026-12-14T12:00`)).json();
   assert.equal(future.results.find((r) => r.name === "平日だけランチ").lunch.label, "ランチ 11:30〜15:00");
 });
+
+test("0件のとき：条件を1つずつ外したら何店になるかを返す（B-058）", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const q = `keyword=${encodeURIComponent("渋谷")}&filters=private_room,non_smoking&budget_max=5000`;
+  const none = await (await fetch(`${app.base}/api/search?${q}`)).json();
+  assert.equal(none.results.length, 0);
+  const res = await fetch(`${app.base}/api/search/relax?${q}`);
+  assert.equal(res.status, 200);
+  const { options } = await res.json();
+  assert.deepEqual(options.map((o) => [o.key, o.count, o.more]), [
+    ["budget_max", 1, false], ["filter:private_room", 2, false], ["filter:non_smoking", 2, false],
+  ]);
+  // 共有リンク（ids）や不正な条件は受け付けない
+  assert.equal((await fetch(`${app.base}/api/search/relax?ids=demo-hp-0`)).status, 400);
+  assert.equal((await fetch(`${app.base}/api/search/relax?keyword=a&filters=evil`)).status, 400);
+  assert.equal((await fetch(`${app.base}/api/search/relax?${q}`, { method: "POST" })).status, 405); // 読むだけの API
+});
+
+test("条件を外した件数：外す候補は8個まで・回数制限は1分10回（B-058）", async (t) => {
+  const calls = [];
+  const fakeFetch = async (url) => {
+    if (String(url).includes("_area/")) return Response.json({ results: {} });
+    calls.push(new URL(url));
+    return Response.json({ results: { shop: [], results_available: 0 } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch, limitScale: 1 });
+  t.after(app.close);
+  const all = "private_room,free_drink,non_smoking,card,lunch,midnight,charter,free_food,tatami";
+  const { options } = await (await fetch(`${app.base}/api/search/relax?keyword=x&filters=${all}&party=10&genre=G001`)).json();
+  assert.equal(options.length, 8);
+  assert.deepEqual(options.slice(0, 2).map((o) => o.key), ["party", "genre"]);
+  assert.equal(calls.length, 8);
+  let last;
+  for (let i = 0; i < 10; i++) last = await fetch(`${app.base}/api/search/relax?keyword=y${i}&filters=card`);
+  assert.equal(last.status, 429);
+});

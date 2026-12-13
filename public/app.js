@@ -437,6 +437,54 @@ function showSkeleton() {
     el("div", { className: "thumb" }), el("div", { className: "body" }, el("span"), el("span"), el("span")))));
 }
 
+// 0件・少ないとき：条件を1つ外したら何店になるかを出し、押すとその条件だけ外して探し直す（B-058）
+const RELAX_FEW = 5;
+function relaxLabel(key) {
+  const opt = (id) => $(id).selectedOptions[0]?.textContent ?? "";
+  if (key === "party") return `${opt("party")}を外す`;
+  if (key === "genre") return `${opt("genre")}を外す`;
+  if (key === "budget_max") return `予算${opt("budget")}を外す`;
+  if (key === "budget_min") return `予算${opt("budget-min")}を外す`;
+  if (key === "open_now") return `${$("when").value ? "その時間に営業" : "営業中"}を外す`;
+  if (key.startsWith("filter:")) return `${filterLabels[key.slice(7)] ?? key.slice(7)}を外す`;
+  return null;
+}
+function dropCondition(key) {
+  if (key === "party") $("party").value = "";
+  else if (key === "genre") $("genre").value = "";
+  else if (key === "budget_max") $("budget").value = "";
+  else if (key === "budget_min") $("budget-min").value = "";
+  else {
+    const f = key === "open_now" ? OPEN_NOW : key.slice(7);
+    activeFilters.delete(f);
+    for (const c of document.querySelectorAll("#filters .chip")) if (c.dataset.key === f) c.setAttribute("aria-pressed", "false");
+  }
+  updateOptionsCount();
+  search();
+}
+async function showRelax(params, seq, current) {
+  let data;
+  try {
+    data = await api(`/api/search/relax?${params}`);
+  } catch {
+    return; // 件数が出せなくても、ふだんの案内（条件をすべて外す）は残っている
+  }
+  if (seq !== searchSeq) return; // もっと新しい検索が出ている
+  // 外しても増えないものは出さない。多くなる順に3つまで
+  const better = data.options.filter((o) => o.count > current && relaxLabel(o.key))
+    .sort((a, b) => Number(b.more) - Number(a.more) || b.count - a.count).slice(0, 3);
+  if (!better.length) return;
+  const parts = () => [
+    el("p", { className: "relax-title", textContent: current ? `${current}店だけでした。条件を1つ外すと：` : "条件を1つ外すと：" }),
+    el("div", { className: "row center" }, better.map((o) => el("button", { type: "button", className: "chip relax-chip",
+      textContent: `${relaxLabel(o.key)}（${o.count}${o.more ? "店以上" : "店"}）`, onclick: () => dropCondition(o.key) })))];
+  // 0件なら「見つかりませんでした」の中、「条件をすべて外す」の上に。少ないときは一覧の後ろに
+  const empty = $("results").querySelector(".empty");
+  if (empty) empty.lastElementChild.before(el("div", { className: "relax" }, parts()));
+  else $("results").append(el("li", { className: "relax" }, parts()));
+}
+const hasConditions = () => Boolean(activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("genre").value);
+
 // 0件のとき：次にできることを出す
 function emptyState() {
   const actions = [];
@@ -535,8 +583,8 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
     shops.map((s) => {
       const n = poll.tally[s.id] ?? 0;
       const mine = poll.myVote === s.id;
-      const btn = el("button", { type: "button", className: "vote", disabled: Boolean(poll.decided),
-        textContent: mine ? `✓ 投票済み（${n}票）` : poll.decided ? `${n}票` : `ここがいい（${n}票）` });
+      const btn = el("button", { type: "button", className: "vote", disabled: Boolean(poll.decided) },
+        ...(poll.decided ? [`${n}票`] : [mine ? "✓ 投票済み" : "ここがいい", el("span", { className: "count", textContent: `（${n}票）` })]));
       btn.setAttribute("aria-pressed", String(mine));
       btn.addEventListener("click", () => castVote(poll, s.id, shops));
       const names = poll.voters.filter((v) => v.shopId === s.id).map((v) => v.name).join("、");
@@ -703,7 +751,8 @@ function renderPollPlan(poll) {
     anyAnswer && el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
     el("div", { className: "plan-actions" }, ...[
       anyAnswer && ready && el("button", { type: "button", className: "decide", textContent: "この内容で決める", onclick: () => decideAll(poll, standing) }),
-      el("a", { className: soon || (due && !anyAnswer) ? "chip line" : "chip", target: "_blank", rel: "noopener noreferrer", textContent: sendLabel,
+      // まだ誰も答えていなくて、しめきりも近くなければ、上の「LINEで送る」と並べない（まだ1回も送っていないのに「もう一度」になるため。B-057）
+      (anyAnswer || soon || due) && el("a", { className: soon || (due && !anyAnswer) ? "chip line" : "chip", target: "_blank", rel: "noopener noreferrer", textContent: sendLabel,
         href: `https://line.me/R/share?text=${encodeURIComponent(anyAnswer ? progressMessage(poll, standing) : pollMessage(poll))}` }),
     ].filter(Boolean)),
     anyAnswer && !ready && el("p", { className: "hint", textContent: "同点や未回答のものは、下の「この店に決定」「この日に決定」で選んでください" }),
@@ -1458,6 +1507,7 @@ async function search({ more = false, collapse = false } = {}) {
     // 「近くの似たお店」では、元の店そのものは出さない
     showResults(anchor ? data.results.filter((r) => r.key !== anchor.key) : data.results, { append: more });
     if (!lastResults.length) $("results").replaceChildren(emptyState());
+    if (!more && !data.hasMore && lastResults.length < RELAX_FEW && hasConditions()) showRelax(params, seq, lastResults.length);
     $("summary").textContent = summaryText(data, lastResults.length);
     $("options-done").textContent = `${lastResults.length}${data.hasMore ? "店以上" : "店"}を見る`;
     $("more").hidden = !data.hasMore;
