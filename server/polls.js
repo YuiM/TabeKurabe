@@ -47,6 +47,13 @@ export function cleanDeadline(input, dates = [], now = Date.now()) {
 export const isPastDeadline = (deadline, now = Date.now()) =>
   Boolean(deadline) && now >= Date.parse(`${deadline}T00:00:00+09:00`) + 86400000;
 
+// 参加する人数（幹事を含む）：2〜50人の整数。null・空なら決めない（B-059）
+export function cleanHeadcount(input) {
+  if (input == null || input === "") return null;
+  if (!Number.isInteger(input) || input < 2 || input > MAX_VOTERS) throw new HttpError(400, `参加する人数は2〜${MAX_VOTERS}人で指定してください`);
+  return input;
+}
+
 // 制御文字を除いて前後の空白を取り、長さを制限する
 export function cleanText(v, max) {
   if (typeof v !== "string") return "";
@@ -79,11 +86,14 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
   }
 
   const stmt = {
-    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner, dates, deadline) VALUES (?, ?, ?, ?, ?, ?, ?)"),
-    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline FROM polls WHERE id = ? AND created_at >= ?"),
+    insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner, dates, deadline, headcount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"),
+    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline, headcount FROM polls WHERE id = ? AND created_at >= ?"),
     decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
     decideDate: db.prepare("UPDATE polls SET decided_date = ? WHERE id = ?"),
     setDeadline: db.prepare("UPDATE polls SET deadline = ? WHERE id = ?"),
+    setHeadcount: db.prepare("UPDATE polls SET headcount = ? WHERE id = ?"),
+    // お店に投票した人と日程に答えた人を合わせた人数（同じ人は1人と数える）
+    countRespondents: db.prepare("SELECT COUNT(*) AS n FROM (SELECT voter FROM votes WHERE poll_id = ? UNION SELECT voter FROM availability WHERE poll_id = ?)"),
     answers: db.prepare("SELECT voter, name, answers FROM availability WHERE poll_id = ? ORDER BY updated_at"),
     countAnswerers: db.prepare("SELECT COUNT(*) AS n FROM availability WHERE poll_id = ?"),
     hasAnswerer: db.prepare("SELECT 1 FROM availability WHERE poll_id = ? AND voter = ?"),
@@ -130,9 +140,10 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const owner = typeof input?.voter === "string" && VOTER.test(input.voter) ? hashVoter(input.voter) : null;
       const dates = cleanDates(input?.dates, clock());
       const deadline = cleanDeadline(input?.deadline, dates, clock());
+      const headcount = cleanHeadcount(input?.headcount);
       stmt.purge.run(cutoff());
       const id = crypto.randomBytes(12).toString("base64url");
-      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner, dates.length ? JSON.stringify(dates) : null, deadline);
+      stmt.insert.run(id, title, JSON.stringify(ids), clock(), owner, dates.length ? JSON.stringify(dates) : null, deadline, headcount);
       return { id };
     },
 
@@ -155,6 +166,9 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         // 回答のしめきり（目安。過ぎても答えられる。幹事に「決めましょう」と知らせるため）
         deadline: row.deadline ?? null,
         pastDeadline: isPastDeadline(row.deadline, clock()),
+        // 参加する人数（なければ null）と、お店か日程に答えた人数（同じ人は1人）。「8人中3人が回答」（B-059）
+        headcount: row.headcount ?? null,
+        respondents: stmt.countRespondents.get(row.id, row.id).n,
         tally,
         voters: votes.map((v) => ({ name: v.name, shopId: v.shop_id, me: v.voter === me })),
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,
@@ -201,6 +215,18 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       if (row.decided_shop && (!dates.length || row.decided_date)) throw new HttpError(409, "決定済みです");
       if (!input || !Object.hasOwn(input, "deadline")) throw new HttpError(400, "deadline を指定してください");
       stmt.setDeadline.run(cleanDeadline(input.deadline, dates, clock()), row.id);
+    },
+
+    // 幹事が参加する人数を変える・なくす（null）（B-059）。店も日程も決まったあとは変えられない
+    setHeadcount(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const me = requireVoter(input?.voter);
+      if (!row.owner || me !== row.owner) throw new HttpError(403, "人数を変えられるのは投票を作った人だけです");
+      const dates = JSON.parse(row.dates ?? "[]");
+      if (row.decided_shop && (!dates.length || row.decided_date)) throw new HttpError(409, "決定済みです");
+      if (!input || !Object.hasOwn(input, "headcount")) throw new HttpError(400, "headcount を指定してください");
+      stmt.setHeadcount.run(cleanHeadcount(input.headcount), row.id);
     },
 
     // 日程の都合（○△×）を答える。日程が決まったら締め切る

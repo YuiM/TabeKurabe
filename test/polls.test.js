@@ -179,7 +179,7 @@ test("DB：列を追加する前に作られた DB もそのまま使える", as
   old.close();
   const db = openDb(file);
   const cols = db.prepare("PRAGMA table_info(polls)").all().map((c) => c.name);
-  assert.ok(cols.includes("owner") && cols.includes("decided_shop") && cols.includes("deadline"));
+  assert.ok(cols.includes("owner") && cols.includes("decided_shop") && cols.includes("deadline") && cols.includes("headcount"));
   db.close();
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
@@ -398,4 +398,39 @@ test("しめきりの変更：幹事だけが、あとから変える・延ば�
   await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, date: dates[0] }));
   assert.equal((await put({ voter: VOTER_A, deadline: "2026-12-16" })).status, 409);
   assert.equal((await fetch(`${app.base}/api/polls/AAAAAAAAAAAAAAAA/deadline`, json("PUT", { voter: VOTER_A, deadline: null }))).status, 404);
+});
+
+test("参加する人数：作成時とあとから決められ、お店か日程に答えた人を1人ずつ数える（B-059）", async (t) => {
+  const app = await start({ clock: () => Date.parse("2026-12-09T15:00:00+09:00") });
+  t.after(app.close);
+  const dates = ["2026-12-18T19:00", "2026-12-19T19:00"];
+  const create = (body) => fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"], voter: VOTER_A, dates, ...body }));
+  for (const bad of [1, 51, 2.5, "8", -3]) assert.equal((await create({ headcount: bad })).status, 400, `人数 ${bad}`);
+  const none = await (await create({})).json();
+  let poll = await (await fetch(`${app.base}/api/polls/${none.id}`)).json();
+  assert.equal(poll.headcount, null);
+  assert.equal(poll.respondents, 0);
+
+  const { id } = await (await create({ headcount: 8 })).json();
+  const get = async () => (await fetch(`${app.base}/api/polls/${id}`)).json();
+  assert.equal((await get()).headcount, 8);
+  // B はお店と日程の両方、C は日程だけ、D はひとことだけ（回答に数えない）
+  await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_B, name: "びー", shopId: "demo-hp-0" }));
+  await fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter: VOTER_B, name: "びー", answers: { [dates[0]]: "yes" } }));
+  const C = "c".repeat(32), D = "d".repeat(32);
+  await fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter: C, name: "しー", answers: { [dates[1]]: "maybe" } }));
+  await fetch(`${app.base}/api/polls/${id}/comment`, json("PUT", { voter: D, name: "でぃー", text: "遅れます" }));
+  assert.equal((await get()).respondents, 2, "同じ人は1人、ひとことだけは数えない");
+
+  const put = (body) => fetch(`${app.base}/api/polls/${id}/headcount`, json("PUT", body));
+  assert.equal((await put({ voter: VOTER_B, headcount: 10 })).status, 403, "幹事以外");
+  assert.equal((await put({ voter: VOTER_A })).status, 400, "headcount がない");
+  assert.equal((await put({ voter: VOTER_A, headcount: 0 })).status, 400);
+  poll = await (await put({ voter: VOTER_A, headcount: 12 })).json();
+  assert.equal(poll.headcount, 12);
+  poll = await (await put({ voter: VOTER_A, headcount: null })).json();
+  assert.equal(poll.headcount, null, "なくせる");
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0", date: dates[0] }));
+  assert.equal((await put({ voter: VOTER_A, headcount: 8 })).status, 409, "決定後は変えられない");
+  assert.equal((await fetch(`${app.base}/api/polls/AAAAAAAAAAAAAAAA/headcount`, json("PUT", { voter: VOTER_A, headcount: 8 }))).status, 404);
 });

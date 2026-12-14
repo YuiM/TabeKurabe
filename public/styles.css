@@ -457,6 +457,10 @@ a.route { color: var(--open); }
 .poll-plan.due { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
 .poll-plan.due h3 { color: var(--accent); }
 .deadline-field { margin-top: 14px; }
+/* 何人中何人が答えたか（B-059）：文と横棒。色は藍（全員そろったら朱の枠＝決めどき） */
+.poll-plan .plan-count { margin: 0 0 8px; }
+.poll-plan .plan-count p { margin: 0 0 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.poll-plan .plan-count progress { display: block; width: 100%; height: 8px; accent-color: var(--ai); }
 .poll-plan li.lead { color: var(--accent); font-weight: 700; }
 .poll-plan .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .poll-plan .plan-actions > * { min-height: 44px; white-space: normal; text-decoration: none; }

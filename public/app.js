@@ -531,7 +531,8 @@ const ROWS = [
   ["23時以降", (s) => yn(s.hotpepper?.features?.midnight)],
   // ランチの有無に、その日の昼の営業時間と昼の値段を添える（B-055）
   ["ランチ", (s) => s.hotpepper?.features?.lunch !== true ? yn(s.hotpepper?.features?.lunch)
-    : ["○", s.lunch?.open === false ? s.lunch.label : s.lunch?.text, s.hotpepper?.lunchBudget].filter(Boolean).join("・")],
+    // 一覧と同じ言い方にする。通し営業の店は「11:30〜翌2:30」だと夜中までランチに見えるので「11:30から（通し営業）」（B-060）
+    : ["○", s.lunch?.label?.replace(/^ランチ /, ""), s.hotpepper?.lunchBudget].filter(Boolean).join("・")],
   ["貸切", (s) => yn(s.hotpepper?.features?.charter)],
   ["食べ放題", (s) => yn(s.hotpepper?.features?.free_food)],
   ["座敷", (s) => yn(s.hotpepper?.features?.tatami)],
@@ -665,6 +666,17 @@ function deadlineText(poll) {
   return `回答は${fmtDay(poll.deadline)}まで${n <= 0 ? "（今日まで）" : `（あと${n}日）`}`;
 }
 
+// 何人が答えたか（B-059）。参加する人数を決めていれば「8人中3人が回答」、日程があれば内訳も
+function answeredText(poll) {
+  const detail = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人` : "";
+  if (!poll.headcount) return detail ? `${detail}が回答` : `${poll.voters.length}人が投票`;
+  return `${poll.headcount}人中${poll.respondents ?? 0}人が回答${detail ? `（${detail}）` : ""}`;
+}
+// まだ答えていない人数（参加する人数を決めていなければ null。予定より多く答えても 0）
+const remaining = (poll) => (poll?.headcount ? Math.max(0, poll.headcount - (poll.respondents ?? 0)) : null);
+const headcountOptions = () => [el("option", { value: "", textContent: "決めない" }),
+  ...Array.from({ length: 49 }, (_, i) => el("option", { value: String(i + 2), textContent: `${i + 2}人` }))];
+
 function decisionText(poll) {
   const chosen = poll?.decided && pollShops.find((s) => s.id === poll.decided);
   const parts = [poll?.decidedDate && fmtDate(poll.decidedDate), chosen && `「${chosen.name}」`].filter(Boolean);
@@ -713,11 +725,12 @@ function pollStanding(poll) {
 
 // 途中経過の LINE の文面：まだの人に答えてもらうため、いまの結果とリンクを送る
 function progressMessage(poll, standing) {
-  const answered = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人が回答` : `${poll.voters.length}人が投票`;
-  const left = poll.deadline && !poll.pastDeadline ? daysUntil(poll.deadline) : null;
+  const left = remaining(poll);
+  const answered = answeredText(poll) + (left ? `・あと${left}人` : "");
+  const days = poll.deadline && !poll.pastDeadline ? daysUntil(poll.deadline) : null;
   const ask = !poll.deadline ? "まだの人は、ここから答えてください"
     : poll.pastDeadline ? "しめきりを過ぎました。まだの人は、すぐに答えてください"
-    : left <= 1 ? `しめきりは${left <= 0 ? "今日" : "明日"}（${fmtDay(poll.deadline)}）です。まだの人は、ここから答えてください`
+    : days <= 1 ? `しめきりは${days <= 0 ? "今日" : "明日"}（${fmtDay(poll.deadline)}）です。まだの人は、ここから答えてください`
     : `まだの人は、${fmtDay(poll.deadline)}までに ここから答えてください`;
   return [`【${poll.title}】途中経過（${answered}）`, `お店：${standing.shop.text}`, standing.date && `日程：${standing.date.text}`,
     ask, location.href].filter(Boolean).join("\n");
@@ -728,7 +741,7 @@ function renderPollPlan(poll) {
   const open = poll && !poll.decided || (poll?.dates?.length && !poll.decidedDate);
   const anyAnswer = poll && (poll.voters.length || poll.answerers);
   // しめきりを決めていれば、まだ誰も答えていなくても出す（しめきりを変える・前日に催促するため。B-054）
-  box.hidden = !(poll?.isOwner && open && (anyAnswer || poll.deadline));
+  box.hidden = !(poll?.isOwner && open && (anyAnswer || poll.deadline || poll.headcount));
   if (box.hidden) return;
   const standing = pollStanding(poll);
   const parts = [standing.shop, standing.date].filter(Boolean);
@@ -742,11 +755,19 @@ function renderPollPlan(poll) {
   const soon = left != null && left <= 1;
   // まだ誰も答えていなければ、途中経過ではなく最初の案内（しめきり入り）を送り直す
   const sendLabel = anyAnswer ? "途中経過をLINEで送る" : "LINEでもう一度送る";
-  box.classList.toggle("due", due);
+  // 参加する人数を決めていれば、何人中何人が答えたか・あと何人か。全員が答えたら決めどき（B-059）
+  const rest = remaining(poll);
+  const allIn = rest === 0;
+  box.classList.toggle("due", due || allIn);
   box.replaceChildren(...[
-    el("h3", { textContent: due ? (anyAnswer ? "しめきりを過ぎました。いまの結果で決めましょう" : "しめきりを過ぎました。まだ回答がありません") : "いまの結果" }),
+    el("h3", { textContent: allIn ? "全員が答えました。いまの結果で決めましょう"
+      : due ? (anyAnswer ? "しめきりを過ぎました。いまの結果で決めましょう" : "しめきりを過ぎました。まだ回答がありません") : "いまの結果" }),
+    poll.headcount && el("div", { className: "plan-count" },
+      el("p", { textContent: allIn ? `${poll.headcount}人中${poll.respondents}人が回答しました` : `${poll.headcount}人中${poll.respondents ?? 0}人が回答・あと${rest}人` }),
+      el("progress", { max: poll.headcount, value: Math.min(poll.respondents ?? 0, poll.headcount), ariaLabel: "回答した人の割合" })),
     deadlineEditor(poll, due),
-    soon && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの人に「${sendLabel}」で知らせましょう` }),
+    headcountEditor(poll),
+    soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${rest ? `${rest}人` : "人"}に「${sendLabel}」で知らせましょう` }),
     due && !anyAnswer && el("p", { className: "hint", textContent: "「しめきりを延ばす」で日を決め直し、もう一度みんなに送りましょう" }),
     anyAnswer && el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
     el("div", { className: "plan-actions" }, ...[
@@ -777,6 +798,36 @@ function deadlineEditor(poll, due) {
   }
   show();
   return wrap;
+}
+
+// 幹事が、あとから参加する人数を決める・変える・なくす（B-059）。しめきりの行と同じ形
+function headcountEditor(poll) {
+  const wrap = el("div", { className: "plan-deadline" });
+  const show = () => wrap.replaceChildren(
+    el("span", { className: "hint", textContent: poll.headcount ? `参加する人数：${poll.headcount}人` : "参加する人数：決めていません" }),
+    el("button", { type: "button", className: "chip", textContent: poll.headcount ? "人数を変える" : "人数を決める", onclick: edit }));
+  function edit() {
+    const select = el("select", { ariaLabel: "参加する人数（あなたを含む）" }, ...headcountOptions());
+    // 決めていなければ、いま答えている人数＋1人（幹事）から選びはじめる
+    select.value = String(poll.headcount ?? Math.min(50, Math.max(2, (poll.respondents ?? 0) + 1)));
+    wrap.replaceChildren(el("label", { className: "plan-deadline-edit" }, "参加する人数", select),
+      el("button", { type: "button", className: "chip decide", textContent: "保存", onclick: () => saveHeadcount(poll, select.value ? Number(select.value) : null) }),
+      el("button", { type: "button", className: "chip", textContent: "やめる", onclick: show }));
+    select.focus();
+  }
+  show();
+  return wrap;
+}
+
+async function saveHeadcount(poll, headcount) {
+  if (headcount === (poll.headcount ?? null)) return renderPollPlan(poll);
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/headcount`, { method: "PUT", body: { voter: voterToken, headcount } });
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    toast(headcount ? `参加する人数を${headcount}人にしました` : "参加する人数をなくしました");
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function saveDeadline(poll, deadline) {
@@ -841,7 +892,7 @@ function renderVoter(poll) {
   $("line-share").textContent = poll.isOwner ? (decision ? "LINEで案内" : "LINEで送る") : "LINEでほかの人にも送る";
   if (!$("voter-name").value) $("voter-name").value = storage.get(NAME_KEY) ?? "";
   // 日程だけ答えた人がいると「0人が投票」と「日程（1人が回答）」が食い違って見えるので、分けて書く（B-035）
-  const answered = poll.dates?.length ? `お店 ${poll.voters.length}人・日程 ${poll.answerers ?? 0}人が回答` : `${poll.voters.length}人が投票`;
+  const answered = answeredText(poll);
   // 「2027/1/8まで」だけだと回答のしめきりに見える（実際はページの有効期限）ので、しめきりがあればそれを、なければ「ページは〜まで」と書く（B-048）
   const until = decision ? "" : poll.deadline ? deadlineText(poll) : `ページは${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
   $("poll-info").textContent = [answered, until].filter(Boolean).join("・");
@@ -1231,6 +1282,9 @@ function openShareDialog() {
   delete $("share-deadline").dataset.touched;
   $("share-deadline").value = "";
   fillDeadlineOptions();
+  // 参加する人数（B-059）：検索で人数を選んでいれば、その人数から始める
+  $("share-headcount").replaceChildren(...headcountOptions());
+  $("share-headcount").value = $("party").value && Number($("party").value) <= 50 ? $("party").value : "";
   $("share-name").value = storage.get("tabekurabe.lastTitle") ?? "";
   $("share-dialog").showModal();
   $("share-name").focus();
@@ -1244,7 +1298,8 @@ async function createPoll(e) {
   try {
     const dates = [...$("date-inputs").querySelectorAll("input")].map((i) => i.value).filter(Boolean);
     const deadline = $("share-deadline").value || null;
-    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken, dates, deadline } });
+    const headcount = $("share-headcount").value ? Number($("share-headcount").value) : null;
+    const { id } = await api("/api/polls", { method: "POST", body: { title, ids, voter: voterToken, dates, deadline, headcount } });
     storage.set("tabekurabe.lastTitle", title);
     $("share-dialog").close();
     if ($("compare").open) $("compare").close();

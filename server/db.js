@@ -34,6 +34,8 @@ export function openDb(file = ":memory:") {
   if (!cols.has("decided_date")) db.exec("ALTER TABLE polls ADD COLUMN decided_date TEXT");
   // 回答のしめきり（日本時間の日付「2026-12-12」。その日の終わりまで。なければ null）
   if (!cols.has("deadline")) db.exec("ALTER TABLE polls ADD COLUMN deadline TEXT");
+  // 参加する人数（幹事を含む。「8人中3人が回答」を出すため。なければ null）（B-059）
+  if (!cols.has("headcount")) db.exec("ALTER TABLE polls ADD COLUMN headcount INTEGER");
   db.exec(`CREATE TABLE IF NOT EXISTS availability (
     poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
     voter      TEXT NOT NULL,
