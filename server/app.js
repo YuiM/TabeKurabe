@@ -284,6 +284,14 @@ export function createApp({
       polls.setDeadline(dl[1], input);
       return polls.get(dl[1], input.voter);
     }
+    const hc = p.match(/^\/api\/polls\/([^/]+)\/headcount$/);
+    if (hc) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.setHeadcount(hc[1], input);
+      return polls.get(hc[1], input.voter);
+    }
     const d = p.match(/^\/api\/polls\/([^/]+)\/decision$/);
     if (d) {
       allow("PUT");
