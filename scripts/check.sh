@@ -34,5 +34,13 @@ if git diff --quiet HEAD -- public/ 2>/dev/null; then :; else
   fi
 fi
 
+# 画面の版は sw.js と app.js の2か所にある。食い違うと開くたびに読み直しが起きる（B-049）
+sw_v=$(sed -n 's/^const VERSION = "\(.*\)";/\1/p' public/sw.js)
+app_v=$(sed -n 's/^const APP_VERSION = "\(.*\)";/\1/p' public/app.js)
+if [ "$sw_v" != "$app_v" ]; then
+  status=1
+  echo "版：sw.js の VERSION（$sw_v）と app.js の APP_VERSION（$app_v）が違う"
+fi
+
 rm -rf "$tmp"
 exit $status

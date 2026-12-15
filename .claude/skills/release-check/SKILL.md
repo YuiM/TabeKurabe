@@ -64,7 +64,7 @@ docker run --rm --network tkscan -v "$PWD/scan-specs:/zap/wrk:rw" ghcr.io/zaprox
 
 - コンソールエラーが無いこと（CSP 違反も含む）
 - 変えた画面の操作を実際に行う。スマホ幅（resize_window の mobile）でも見る
-- `public/` を変えたら `public/sw.js` の `VERSION` を上げたか確認する
+- `public/` を変えたら `public/sw.js` の `VERSION` と `public/app.js` の `APP_VERSION` を同じ値に上げたか確認する（check が食い違いを知らせる）
 - iPhone 固有の動き（キーボード・拡大・タップ）が関わるなら `ios-check` スキルも使う
 
 ## 5. 最後に

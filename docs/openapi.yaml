@@ -10,9 +10,9 @@ servers:
 paths:
   /api/health:
     get:
-      summary: 稼働確認と、使えるデータソース・絞り込み条件
+      summary: 稼働確認と、使えるデータソース・絞り込み条件・画面の版
       responses:
-        "200": { description: OK }
+        "200": { description: OK（app＝画面の版。public/sw.js の VERSION。画面は自分の版と違えば1回だけ読み直す） }
   /api/search:
     get:
       summary: 店舗検索（ホットペッパー／Google を統合）。キーワードの地名はエリアの条件に置き換える

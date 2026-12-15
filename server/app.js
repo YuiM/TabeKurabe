@@ -13,6 +13,13 @@ import { createPollStore } from "./polls.js";
 import { HttpError, readJson, clientIp, isHttps, isSameOrigin, createRateLimiter, createTtlCache } from "./http-utils.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
+
+// 画面の版（public/sw.js の VERSION）。画面が自分の版と比べ、古ければ読み直す（B-049）。
+// サーバーを止めずに public/ を入れ替えても合うよう、毎回ファイルから読む（数百バイト）
+async function appVersion() {
+  const sw = await fs.readFile(path.join(PUBLIC_DIR, "sw.js"), "utf8").catch(() => "");
+  return /^const VERSION = "([\w.-]+)";/m.exec(sw)?.[1] ?? null;
+}
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8",
@@ -219,7 +226,7 @@ export function createApp({
 
     if (p === "/api/health" || p === "/healthz") {
       allow("GET", "HEAD");
-      return { ok: true, demo, sources: providers.map((pr) => pr.name), filters: FILTERS, genres: GENRES };
+      return { ok: true, demo, app: await appVersion(), sources: providers.map((pr) => pr.name), filters: FILTERS, genres: GENRES };
     }
     if (p === "/api/search") {
       allow("GET", "HEAD");

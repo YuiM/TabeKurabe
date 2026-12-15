@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createApp } from "../server/app.js";
 
 async function start(options) {
@@ -65,6 +66,19 @@ test("条件で絞り込むとホットペッパーに条件が渡り、条件�
   assert.deepEqual(body.results.map((r) => r.name).sort(), ["居酒屋 ためし", "炭火焼鳥 とりくら"]);
   assert.ok(body.results.every((r) => r.hotpepper.features.private_room));
   assert.equal((await fetch(`${app.base}/api/search?keyword=a&filters=evil`)).status, 400);
+});
+
+test("画面の版：health が public/sw.js の VERSION を返し、app.js の APP_VERSION と同じ（B-049）", async (t) => {
+  const app = await start({});
+  t.after(app.close);
+  const sw = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
+  const js = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const swVersion = /^const VERSION = "([^"]+)";/m.exec(sw)?.[1];
+  const appVersion = /^const APP_VERSION = "([^"]+)";/m.exec(js)?.[1];
+  assert.ok(swVersion);
+  assert.equal(appVersion, swVersion, "public/ を変えたら sw.js の VERSION と app.js の APP_VERSION を同じ値に上げる");
+  const health = await (await fetch(`${app.base}/api/health`)).json();
+  assert.equal(health.app, swVersion);
 });
 
 test("ジャンルで絞る：ジャンルが分かるホットペッパーの店だけ返し、ジャンル一覧を health で返す", async (t) => {

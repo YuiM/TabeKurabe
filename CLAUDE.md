@@ -18,7 +18,7 @@
 - **SQL**：必ずプレースホルダ。文字列で組み立てない
 - **外部 API**：fetch には必ず `AbortSignal.timeout()` を付ける。失敗した結果はキャッシュしない
 - **入力**：サーバーで形・長さを検証する。書き込み API は JSON のみ・Origin を確認
-- **フロントを変えたら** `public/sw.js` の `VERSION` を1つ上げる（古いキャッシュが残るため）
+- **フロントを変えたら** `public/sw.js` の `VERSION` と `public/app.js` の `APP_VERSION` を同じ値に1つ上げる（古いキャッシュが残るため。画面は2つが食い違うとサーバーの版に合わせて1回読み直す。B-049）
 - **API を変えたら** `docs/openapi.yaml` も直す。ZAP が成功させられる例（`example`、配列は `items` 側）を書く
 - **iPhone の Safari**：入力欄の文字は `max(16px, 1rem)`（16px 未満だと選んだときに画面が拡大する）
 - **デザイン**：「のれんと判子」（`docs/design.md`）に従う。色は CSS の変数だけを使い、新しい色を足さない。明朝は大きい見出しだけ
