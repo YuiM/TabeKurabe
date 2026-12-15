@@ -16,7 +16,7 @@ description: 食べくらべの機能開発の1周（main からブランチ →
 ## 2. 作る
 
 - サーバー：入力の検証、外部 API のタイムアウト、失敗をキャッシュしない、SQL はプレースホルダ
-- 画面：`el()` と textContent、入力欄は 16px、`sw.js` の VERSION を上げる
+- 画面：`el()` と textContent、入力欄は 16px、`sw.js` の VERSION と `app.js` の APP_VERSION を同じ値に上げる
 - API を足したら `docs/openapi.yaml`（ZAP が成功させられる例つき）と、必要なら `.github/workflows/security.yml` のスキャンの深さの確認
 - テストを `test/` に足す
 - README の機能一覧、`docs/security-testing.md` を更新する

@@ -7,6 +7,9 @@ let filterLabels = {};
 const activeFilters = new Set();
 const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
+// 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
+// サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
+const APP_VERSION = "tabekurabe-v34";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -894,7 +897,9 @@ function renderVoter(poll) {
   // 日程だけ答えた人がいると「0人が投票」と「日程（1人が回答）」が食い違って見えるので、分けて書く（B-035）
   const answered = answeredText(poll);
   // 「2027/1/8まで」だけだと回答のしめきりに見える（実際はページの有効期限）ので、しめきりがあればそれを、なければ「ページは〜まで」と書く（B-048）
-  const until = decision ? "" : poll.deadline ? deadlineText(poll) : `ページは${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
+  // 幹事は「いまの結果」の中にしめきりと「しめきりを変える」があるので、上の行は回答数だけにする（2か所に出さない。B-062）
+  const planShowsDeadline = poll.isOwner && poll.deadline && !$("poll-plan").hidden;
+  const until = decision || planShowsDeadline ? "" : poll.deadline ? deadlineText(poll) : `ページは${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
   $("poll-info").textContent = [answered, until].filter(Boolean).join("・");
 }
 
@@ -1634,7 +1639,34 @@ const hasQuery = () => $("results").childElementCount || $("keyword").value.trim
   addEventListener("resize", () => boxes.forEach(fitSticky));
 }
 
-const ready = api("/api/health").then((h) => {
+// 古い app.js（Service Worker やブラウザが保存していた分）で開いたとき、新しい版を入れてから同じ URL を読み直す。
+// 共有リンクの ?q= や ?poll= は URL に残るので、読み直したあと新しい画面で検索・投票が開く（B-049）。
+// 同じ版への読み直しは1回だけ（サーバーと食い違ったままでも、繰り返し読み直さない）
+const RELOAD_KEY = "tabekurabe.reloadedFor";
+async function reloadForUpdate(version) {
+  try {
+    if (sessionStorage.getItem(RELOAD_KEY) === version) return false;
+    sessionStorage.setItem(RELOAD_KEY, version);
+  } catch { return false; }
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update();
+    const next = reg?.installing ?? reg?.waiting;
+    // 新しい Service Worker が動き出すまで待つ（待ちすぎないよう 3秒まで）
+    if (next) {
+      await Promise.race([
+        new Promise((done) => next.addEventListener("statechange", () => next.state === "activated" && done())),
+        new Promise((done) => setTimeout(done, 3000)),
+      ]);
+    }
+  } catch { /* 更新できなくても読み直しはする */ }
+  location.reload();
+  return true;
+}
+
+const ready = api("/api/health").then(async (h) => {
+  // 読み直す間は検索・投票を始めない（古い画面で一瞬だけ動かないように）
+  if (h.app && h.app !== APP_VERSION && await reloadForUpdate(h.app)) return new Promise(() => {});
   enabled = new Set(h.sources);
   filterLabels = h.filters ?? {};
   if (enabled.has("google")) $("credit").append(" / Google");
