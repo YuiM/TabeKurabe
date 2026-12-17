@@ -1,3 +1,5 @@
+import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
+
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
 let position = null;
@@ -9,7 +11,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v34";
+const APP_VERSION = "tabekurabe-v35";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1211,13 +1213,9 @@ function addDateInput(value) {
   if (inputs.length >= 5) return toast("日程は5つまでです");
   if (!value) {
     const last = inputs[inputs.length - 1]?.value;
-    const base = last ? new Date(`${last}:00+09:00`) : (() => {
-      const d = new Date(Date.now() + 9 * 3600000);
-      d.setUTCDate(d.getUTCDate() + (((5 - d.getUTCDay()) + 7) % 7 || 7));
-      return new Date(`${d.toISOString().slice(0, 10)}T19:00:00+09:00`);
-    })();
-    if (last) base.setTime(base.getTime() + 86400000);
-    value = new Date(base.getTime() + 9 * 3600000).toISOString().slice(0, 16);
+    // 1つ目は3日以上先の金曜（B-064。みんなが答える日数を残す）、2つ目からは前の日程の翌日
+    if (!last) value = defaultPollDates({ today: jstToday(), lunch: activeFilters.has("lunch") })[0];
+    else value = new Date(Date.parse(`${last}:00+09:00`) + 86400000 + 9 * 3600000).toISOString().slice(0, 16);
   }
   const input = el("input", { type: "datetime-local", value, step: 900, ariaLabel: "日程の候補" });
   // datetime-local は曜日を出さないので、横に「(金)」を出す（B-018）。
@@ -1286,13 +1284,18 @@ function openShareDialog() {
   $("date-inputs").replaceChildren();
   delete $("share-deadline").dataset.touched;
   $("share-deadline").value = "";
+  // 日程とタイトルを最初から入れておき、打たずに「作成する」まで進めるようにする（B-064）。
+  // 日程は検索の「いつ行く？」があればその日時、なければ3日以上先の金・土。いらなければ ✕ で消せる
+  for (const d of defaultPollDates({ today: jstToday(), at: currentAt(), lunch: activeFilters.has("lunch") })) addDateInput(d);
   fillDeadlineOptions();
   // 参加する人数（B-059）：検索で人数を選んでいれば、その人数から始める
   $("share-headcount").replaceChildren(...headcountOptions());
   $("share-headcount").value = $("party").value && Number($("party").value) <= 50 ? $("party").value : "";
-  $("share-name").value = storage.get("tabekurabe.lastTitle") ?? "";
+  $("share-name").value = defaultPollTitle({ keyword: $("keyword").value, lastTitle: storage.get("tabekurabe.lastTitle") ?? "" });
   $("share-dialog").showModal();
-  $("share-name").focus();
+  // タイトルが入っていれば「作成する」に合わせる（欄に合わせると iPhone でキーボードが出て、下の「作成する」が隠れる）
+  if ($("share-name").value) $("share-form").querySelector("button[type=submit]").focus();
+  else $("share-name").focus();
 }
 
 async function createPoll(e) {
