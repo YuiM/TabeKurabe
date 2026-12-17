@@ -464,6 +464,37 @@ test("0件のとき：条件を1つずつ外したら何店になるかを返す
   assert.equal((await fetch(`${app.base}/api/search/relax?${q}`, { method: "POST" })).status, 405); // 読むだけの API
 });
 
+test("0件のとき：キーワードの言葉を外したら何店になるかも返す。地名は外さない（B-066）", async (t) => {
+  const keywords = [];
+  const fakeFetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.includes("small_area")) return Response.json({ results: {} });
+    if (u.pathname.includes("middle_area")) {
+      const hit = u.searchParams.get("keyword") === "博多";
+      return Response.json({ results: { middle_area: hit ? [{ code: "Y540", name: "博多", large_area: { name: "福岡" } }] : [] } });
+    }
+    const kw = u.searchParams.get("keyword") ?? "";
+    keywords.push(kw);
+    const shop = kw ? [] : [{ id: "J000000001", name: "博多の店", address: "福岡市博多区", lat: 33.59, lng: 130.42, genre: { name: "居酒屋", code: "G001" }, budget: {}, photo: { pc: {} }, urls: {} }];
+    return Response.json({ results: { shop, results_available: shop.length } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const { options } = await (await fetch(`${app.base}/api/search/relax?keyword=${encodeURIComponent("博多 ママ友")}&filters=lunch`)).json();
+  // 「ママ友」を外すと地名（博多）だけで探す。「博多」は外す候補にしない
+  assert.deepEqual(options.map((o) => [o.key, o.count]), [["word:ママ友", 1], ["filter:lunch", 0]]);
+  assert.equal(keywords.includes("ママ友"), true); // 条件（ランチ）を外した検索は言葉を残す
+});
+
+test("外す候補の言葉：外して何も残らない言葉は出さない（B-066）", async () => {
+  const { relaxVariants } = await import("../server/app.js");
+  const base = { keyword: "渋谷 ママ友", lat: null, lng: null, filters: [], party: null, genre: null, budgetMax: null, budgetMin: null, openNow: false };
+  assert.deepEqual(relaxVariants(base, ["ママ友"]).map((v) => [v.key, v.query.keyword]), [["word:ママ友", "渋谷"]]);
+  assert.deepEqual(relaxVariants({ ...base, keyword: "ママ友" }, ["ママ友"]), []);
+  // 現在地で探しているときは、言葉をすべて外してもよい
+  assert.deepEqual(relaxVariants({ ...base, keyword: "ママ友", lat: 35, lng: 139 }, ["ママ友"]).map((v) => v.query.keyword), [""]);
+});
+
 test("条件を外した件数：外す候補は8個まで・回数制限は1分10回（B-058）", async (t) => {
   const calls = [];
   const fakeFetch = async (url) => {

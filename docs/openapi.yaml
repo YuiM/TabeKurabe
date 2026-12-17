@@ -37,7 +37,7 @@ paths:
         "429": { description: 回数制限 }
   /api/search/relax:
     get:
-      summary: 0件・少ないときに、条件を1つずつ外したら何店になるか（B-058）。パラメータは /api/search と同じ（ids は不可）。人数・ジャンル・予算・営業中・こだわり条件の順に8個まで。1分に10回まで
+      summary: 0件・少ないときに、条件を1つずつ外したら何店になるか（B-058）。パラメータは /api/search と同じ（ids は不可）。キーワードの地名以外の言葉（3つまで。B-066）・人数・ジャンル・予算・営業中・こだわり条件の順に8個まで。1分に10回まで
       parameters:
         - { name: keyword, in: query, schema: { type: string, maxLength: 100 }, example: 渋谷 }
         - { name: filters, in: query, description: カンマ区切りのこだわり条件, schema: { type: string }, example: "private_room,parking" }
@@ -48,7 +48,7 @@ paths:
         - { name: genre, in: query, schema: { type: string, enum: ["G001","G002","G003","G004","G005","G006","G007","G008","G009","G010","G011","G012","G013","G014","G015","G016","G017"] }, example: "G001" }
         - { name: at, in: query, schema: { type: string }, example: "DATE_1" }
       responses:
-        "200": { description: "options＝[{ key（party・genre・budget_max・budget_min・open_now・filter:<条件>）, count＝外したときの1ページ目の店の数, more＝さらにあるか }]。取れなかった検索は含めない" }
+        "200": { description: "options＝[{ key（word:<言葉>・party・genre・budget_max・budget_min・open_now・filter:<条件>）, count＝外したときの1ページ目の店の数, more＝さらにあるか }]。取れなかった検索は含めない" }
         "400": { description: 入力エラー }
         "429": { description: 回数制限 }
   /api/areas:
