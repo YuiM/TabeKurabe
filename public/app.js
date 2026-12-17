@@ -1,4 +1,5 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
+import { readQueryWords } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
@@ -11,7 +12,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v35";
+const APP_VERSION = "tabekurabe-v36";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -452,6 +453,7 @@ function relaxLabel(key) {
   if (key === "budget_min") return `予算${opt("budget-min")}を外す`;
   if (key === "open_now") return `${$("when").value ? "その時間に営業" : "営業中"}を外す`;
   if (key.startsWith("filter:")) return `${filterLabels[key.slice(7)] ?? key.slice(7)}を外す`;
+  if (key.startsWith("word:")) return `「${key.slice(5)}」を外す`;
   return null;
 }
 function dropCondition(key) {
@@ -459,6 +461,7 @@ function dropCondition(key) {
   else if (key === "genre") $("genre").value = "";
   else if (key === "budget_max") $("budget").value = "";
   else if (key === "budget_min") $("budget-min").value = "";
+  else if (key.startsWith("word:")) $("keyword").value = $("keyword").value.trim().split(/\s+/).filter((w) => w !== key.slice(5)).join(" ");
   else {
     const f = key === "open_now" ? OPEN_NOW : key.slice(7);
     activeFilters.delete(f);
@@ -489,6 +492,8 @@ async function showRelax(params, seq, current) {
   else $("results").append(el("li", { className: "relax" }, parts()));
 }
 const hasConditions = () => Boolean(activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("genre").value);
+// 外して試せるものがあるか：条件か、キーワードに地名のほかの言葉（「博多 ママ友」の「ママ友」）がある（B-066）
+const canRelax = () => hasConditions() || $("keyword").value.trim().split(/\s+/).length > 1;
 
 // 0件のとき：次にできることを出す
 function emptyState() {
@@ -606,6 +611,8 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
   $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, decide, body, links));
   // 投票ページでは「共有」でこのページのリンクを送る。共有リンク（?ids=）を開いた人には出さない
   $("compare-share").hidden = shared && !poll;
+  // 自分の候補をくらべているときは、下の帯と同じ「投票で決める」（「共有」だと何が起きるか分からない。B-065）
+  $("compare-share").textContent = compareKind === "poll" ? "共有" : "投票で決める";
   if (!dialog.open) {
     dialog.showModal();
     // Safari は最初のボタンに選択を移して枠線を出すため、見出しに移す（読み上げも見出しから始まる）
@@ -1291,7 +1298,9 @@ function openShareDialog() {
   // 参加する人数（B-059）：検索で人数を選んでいれば、その人数から始める
   $("share-headcount").replaceChildren(...headcountOptions());
   $("share-headcount").value = $("party").value && Number($("party").value) <= 50 ? $("party").value : "";
-  $("share-name").value = defaultPollTitle({ keyword: $("keyword").value, lastTitle: storage.get("tabekurabe.lastTitle") ?? "" });
+  // 言葉を条件に移したとき（B-066）は、入力された言葉（「博多 子連れ ランチ」）をタイトルにする
+  const keyword = typedKeyword && typedKeyword.rest === $("keyword").value.trim() ? typedKeyword.typed : $("keyword").value;
+  $("share-name").value = defaultPollTitle({ keyword, lastTitle: storage.get("tabekurabe.lastTitle") ?? "" });
   $("share-dialog").showModal();
   // タイトルが入っていれば「作成する」に合わせる（欄に合わせると iPhone でキーボードが出て、下の「作成する」が隠れる）
   if ($("share-name").value) $("share-form").querySelector("button[type=submit]").focus();
@@ -1535,7 +1544,32 @@ function currentAt() {
 // ランチで探しているときは「今日・明日」を昼の 12:00 で見る（明日のランチを前の晩に探す人のため。B-056）
 const whenHour = () => (activeFilters.has("lunch") ? "12:00" : "19:00");
 
+// 検索の言葉のうち、こだわり条件・人数・ジャンルにあるもの（「子連れ」「ランチ」「20人」「焼肉」）を条件に移す（B-066）。
+// ホットペッパーのキーワードは店の紹介文との一致なので、「博多 子連れ ランチ」は 0件、「博多」＋子連れOK・ランチは 100店以上になる
+let typedKeyword = null; // { typed: 入力された言葉, rest: 条件に移したあとの言葉 }。投票のタイトルには入力された言葉を使う
+function moveWordsToConditions() {
+  const r = readQueryWords($("keyword").value, { genre: $("genre").value });
+  if (!r.words.length) return;
+  // 言葉がすべて条件になり、地名も現在地もなくなるときは、そのまま言葉で探す
+  if (!r.keyword && !position && !anchor) return;
+  const typed = $("keyword").value.trim();
+  const moved = [];
+  for (const f of r.filters) {
+    if (activeFilters.has(f)) continue;
+    activeFilters.add(f);
+    for (const c of document.querySelectorAll("#filters .chip")) if (c.dataset.key === f) c.setAttribute("aria-pressed", "true");
+  }
+  if (r.party && !$("party").value) $("party").value = String(r.party);
+  if (r.genre && [...$("genre").options].some((o) => o.value === r.genre)) $("genre").value = r.genre;
+  moved.push(...r.words);
+  $("keyword").value = r.keyword;
+  typedKeyword = { typed, rest: r.keyword };
+  updateOptionsCount();
+  toast(`${moved.map((w) => `「${w}」`).join("")}を条件にしました（条件の欄で外せます）`);
+}
+
 async function search({ more = false, collapse = false } = {}) {
+  if (!more) moveWordsToConditions();
   const params = more ? new URLSearchParams(currentParams) : buildParams();
   if (!params.get("keyword") && !position && !anchor) { $("summary").textContent = "キーワードを入れるか「現在地」を選んでください"; return; }
   currentPage = more ? currentPage + 1 : 1;
@@ -1570,7 +1604,7 @@ async function search({ more = false, collapse = false } = {}) {
     // 「近くの似たお店」では、元の店そのものは出さない
     showResults(anchor ? data.results.filter((r) => r.key !== anchor.key) : data.results, { append: more });
     if (!lastResults.length) $("results").replaceChildren(emptyState());
-    if (!more && !data.hasMore && lastResults.length < RELAX_FEW && hasConditions()) showRelax(params, seq, lastResults.length);
+    if (!more && !data.hasMore && lastResults.length < RELAX_FEW && canRelax()) showRelax(params, seq, lastResults.length);
     $("summary").textContent = summaryText(data, lastResults.length);
     $("options-done").textContent = `${lastResults.length}${data.hasMore ? "店以上" : "店"}を見る`;
     $("more").hidden = !data.hasMore;

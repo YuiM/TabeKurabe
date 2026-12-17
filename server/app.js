@@ -95,10 +95,20 @@ export function parseQuery(searchParams) {
 }
 
 // 条件を1つだけ外した検索の一覧（B-058）。key は画面で「何を外すか」を表す。
-// API の呼び出しが増えすぎないよう、外す候補は RELAX_MAX 個まで（人数・ジャンル・予算・営業中を先に、こだわり条件は選んだ順）
+// API の呼び出しが増えすぎないよう、外す候補は RELAX_MAX 個まで（キーワードの言葉・人数・ジャンル・予算・営業中を先に、こだわり条件は選んだ順）
+// words：外してよいキーワードの言葉（地名を除いたもの。「博多 ママ友」なら ["ママ友"]）。
+// 「ママ友」「同窓会」のような言葉は店の紹介文に無いと 0件になるので、外すと何店かも出す（B-066）
 export const RELAX_MAX = 8;
-export function relaxVariants(q) {
+export const RELAX_WORDS_MAX = 3;
+export function relaxVariants(q, words = []) {
   const out = [];
+  const all = q.keyword.split(/\s+/).filter(Boolean);
+  for (const w of [...new Set(words)].slice(0, RELAX_WORDS_MAX)) {
+    const rest = all.filter((x) => x !== w);
+    // 外したら何も残らない（地名も現在地もない）ときは探せないので出さない
+    if (rest.length === all.length || (!rest.length && q.lat === null)) continue;
+    out.push({ key: `word:${w}`, query: { ...q, keyword: rest.join(" ") } });
+  }
   if (q.party !== null) out.push({ key: "party", query: { ...q, party: null } });
   if (q.genre !== null) out.push({ key: "genre", query: { ...q, genre: null } });
   if (q.budgetMax !== null) out.push({ key: "budget_max", query: { ...q, budgetMax: null } });
@@ -135,7 +145,18 @@ export function createApp({
   // 0件・少ないとき、条件を1つずつ外したら何店になるか（B-058）。各検索は search() のキャッシュを使う
   async function relax(input) {
     const q = { ...input, page: 1 };
-    const variants = relaxVariants(q);
+    // 地名はエリアの条件になるので外さない。地名が分からないとき（デモ・現在地）は、2語以上あればどれも外してよい
+    let words = [];
+    if (q.keyword && !q.ids.length) {
+      const all = q.keyword.split(/\s+/).filter(Boolean);
+      if (resolveArea && q.lat === null) {
+        const r = await resolveArea(q.keyword).catch(() => null);
+        if (r?.area) words = r.keyword.split(/\s+/).filter(Boolean);
+      } else if (all.length > 1 || q.lat !== null) {
+        words = all;
+      }
+    }
+    const variants = relaxVariants(q, words);
     const counts = await Promise.all(variants.map(async ({ key, query }) => {
       try {
         const r = await search(query);
