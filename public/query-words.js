@@ -131,3 +131,16 @@ export function readQueryWords(keyword, { genre = "" } = {}) {
   out.keyword = keep.join(" ");
   return out;
 }
+
+// 0件の案内で外した言葉を、投票のタイトル（入力された言葉）からも除く。
+// 外す言葉は読み替えの残り（「ママ友ランチ」→「ママ友」）なので、語の頭に付いていればその部分だけ除く（→「ランチ」）
+export function dropWordFromTyped(typed, word) {
+  return String(typed ?? "").normalize("NFKC").split(/\s+/).filter(Boolean)
+    .map((w) => (w.startsWith(word) ? w.slice(word.length) : w)).filter(Boolean).join(" ");
+}
+
+// 言葉から読み替えた条件のうち、まだ読み替えたときの値のままのもの（手で変えた・外したものは帯から消す）。
+// read：[{ key, value }]、valueOf(key)：いまの値（なければ ""）
+export function readConditionsStillOn(read, valueOf) {
+  return read.filter(({ key, value }) => valueOf(key) === value);
+}

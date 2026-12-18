@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readQueryWords } from "../public/query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "../public/query-words.js";
 
 const pick = (r) => [r.keyword, r.filters, r.party, r.genre, r.words];
 
@@ -72,4 +72,20 @@ test("カード・夜遅くの言葉を条件に（B-068）", () => {
   assert.deepEqual(pick(readQueryWords("天神 カードOK 深夜")), ["天神", ["card", "midnight"], null, null, ["カードOK", "深夜"]]);
   assert.deepEqual(readQueryWords("新宿 朝まで").filters, ["midnight"]);
   assert.deepEqual(readQueryWords("新宿 クレジットカード").filters, ["card"]);
+});
+
+test("外した言葉を投票のタイトルから除く：語の頭に付いた部分も（ママ友ランチ → ランチ）", () => {
+  assert.equal(dropWordFromTyped("天神 女子会 駅近 4000円", "駅近"), "天神 女子会 4000円");
+  assert.equal(dropWordFromTyped("博多 ママ友ランチ", "ママ友"), "博多 ランチ");
+  assert.equal(dropWordFromTyped("西新　慰労会", "慰労会"), "西新"); // 全角の空白
+  assert.equal(dropWordFromTyped("博多 ママ友", "ママ友"), "博多");
+});
+
+test("読み替えた条件の帯：外した・手で値を変えた条件は消す", () => {
+  const read = [{ key: "budget_max", value: "4000" }, { key: "filter:private_room", value: "on" }];
+  const now = (m) => (k) => m[k] ?? "";
+  assert.deepEqual(readConditionsStillOn(read, now({ budget_max: "4000", "filter:private_room": "on" })).map((r) => r.key), ["budget_max", "filter:private_room"]);
+  // 上限を手で〜7,000円に変えたら、言葉から読んだ条件ではない
+  assert.deepEqual(readConditionsStillOn(read, now({ budget_max: "7000", "filter:private_room": "on" })).map((r) => r.key), ["filter:private_room"]);
+  assert.deepEqual(readConditionsStillOn(read, now({})), []);
 });

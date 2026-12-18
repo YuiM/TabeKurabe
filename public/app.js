@@ -1,5 +1,5 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
-import { readQueryWords } from "./query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
@@ -7,14 +7,15 @@ let position = null;
 // 「近くの似たお店」：この店の位置を中心に、同じジャンルの店を探しているとき { key, name, lat, lng, prevKeyword }
 let anchor = null;
 let filterLabels = {};
-// 言葉から読み替えた条件（relax と同じ key：「filter:child」「budget_max」など）。検索欄の下に ✕ 付きで出す（B-068）
+// 言葉から読み替えた条件 [{ key, value }]（key は relax と同じ「filter:child」「budget_max」など、value は読み替えたときの値）。
+// 検索欄の下に ✕ 付きで出す（B-068）
 let readKeys = [];
 const activeFilters = new Set();
 const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v37";
+const APP_VERSION = "tabekurabe-v38";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -459,14 +460,14 @@ function conditionLabel(key) {
   if (key.startsWith("word:")) return `「${key.slice(5)}」`;
   return null;
 }
-// その条件がいま効いているか（言葉から読み替えた条件を、外されたら帯から消すため）
-function conditionOn(key) {
-  if (key === "party") return Boolean($("party").value);
-  if (key === "genre") return Boolean($("genre").value);
-  if (key === "budget_max") return Boolean($("budget").value);
-  if (key === "budget_min") return Boolean($("budget-min").value);
-  if (key.startsWith("filter:")) return activeFilters.has(key.slice(7));
-  return false;
+// その条件のいまの値（言葉から読み替えた条件を、外された・手で変えられたら帯から消すため）
+function conditionValue(key) {
+  if (key === "party") return $("party").value;
+  if (key === "genre") return $("genre").value;
+  if (key === "budget_max") return $("budget").value;
+  if (key === "budget_min") return $("budget-min").value;
+  if (key.startsWith("filter:")) return activeFilters.has(key.slice(7)) ? "on" : "";
+  return "";
 }
 function relaxLabel(key) {
   const label = conditionLabel(key);
@@ -484,7 +485,7 @@ function dropCondition(key) {
     // 投票のタイトル（入力された言葉）からも外した言葉を除く
     if (typedKeyword?.rest === before) {
       typedKeyword.rest = $("keyword").value.trim();
-      typedKeyword.typed = typedKeyword.typed.split(/\s+/).filter((w) => w !== key.slice(5)).join(" ");
+      typedKeyword.typed = dropWordFromTyped(typedKeyword.typed, key.slice(5));
     }
   }
   else {
@@ -1586,8 +1587,8 @@ function moveWordsToConditions() {
   if (!r.keyword && !position && !anchor) { renderReadWords(); return; }
   const keys = [];
   for (const f of r.filters) {
+    if (activeFilters.has(f)) continue; // 自分で選んでいた条件は帯に出さない（✕ で自分の条件が外れないように）
     keys.push(`filter:${f}`);
-    if (activeFilters.has(f)) continue;
     activeFilters.add(f);
     for (const c of document.querySelectorAll("#filters .chip")) if (c.dataset.key === f) c.setAttribute("aria-pressed", "true");
   }
@@ -1604,7 +1605,7 @@ function moveWordsToConditions() {
   }
   $("keyword").value = r.keyword;
   typedKeyword = { typed, rest: r.keyword };
-  readKeys = keys;
+  readKeys = keys.map((key) => ({ key, value: conditionValue(key) }));
   updateOptionsCount();
 }
 
@@ -1612,7 +1613,7 @@ function moveWordsToConditions() {
 // 前はお知らせ（トースト）が3秒で消え、何が条件になったか・どう外すかが残らなかった（B-068）
 function renderReadWords() {
   const box = $("read-words");
-  const keys = readKeys.filter((k) => conditionOn(k));
+  const keys = readConditionsStillOn(readKeys, conditionValue).map((r) => r.key);
   box.hidden = !keys.length;
   box.replaceChildren(...(keys.length ? [
     el("span", { className: "read-words-label", textContent: "言葉から条件にしました：" }),
