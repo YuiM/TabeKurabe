@@ -1,4 +1,5 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
+import { createAnswerSender } from "./poll-answers.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v38";
+const APP_VERSION = "tabekurabe-v40";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1151,14 +1152,17 @@ function renderSchedule(poll) {
   );
 }
 
+// 続けて押した ○△× を取りこぼさないよう、手元で重ねて順番に送る（B-071）
+const sendAnswers = createAnswerSender((pollId, answers, name) => api(`/api/polls/${encodeURIComponent(pollId)}/availability`, {
+  method: "PUT", body: { voter: voterToken, name, answers },
+}));
+
 async function answerDate(poll, date, a) {
   const name = $("voter-name").value.trim();
   if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
   storage.set(NAME_KEY, name);
   try {
-    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/availability`, {
-      method: "PUT", body: { voter: voterToken, name, answers: { ...poll.myAnswers, [date]: a } },
-    });
+    currentPoll = await sendAnswers(poll, date, a, name);
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
   } catch (e) {
     toast(e.message);
