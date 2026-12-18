@@ -42,7 +42,7 @@ test("別の投票の答えはまぜない", async () => {
   assert.deepEqual(r.myAnswers, { "2027-01-08T19:00": "△" });
 });
 
-test("送るのに失敗したら、次は画面の答えから始め直し、あとの送信は止まらない", async () => {
+test("送るのに失敗した答えは、あとの送信に含めない", async () => {
   let fail = true;
   const answer = createAnswerSender(async (pollId, answers) => {
     if (fail) { fail = false; throw new Error("決定済みです"); }
@@ -52,4 +52,33 @@ test("送るのに失敗したら、次は画面の答えから始め直し、�
   await assert.rejects(answer(poll, "2026-12-26T19:00", "○", "a"), /決定済み/);
   const r = await answer(poll, "2026-12-25T19:00", "○", "a");
   assert.deepEqual(r.myAnswers, { "2026-12-25T19:00": "○" });
+});
+
+test("失敗の直後に続けて押しても、待っていた答えは消えず、失敗した答えはまざらない（確認役の指摘）", async () => {
+  const sent = [];
+  let n = 0;
+  const answer = createAnswerSender(async (pollId, answers) => {
+    sent.push(answers);
+    await later(5);
+    if (n++ === 0) throw new Error("通信エラー");
+    return { id: pollId, myAnswers: answers };
+  });
+  const poll = { id: "p1", myAnswers: {} };
+  const A = answer(poll, "2026-12-25T19:00", "○", "a"); // 失敗する
+  const B = answer(poll, "2026-12-26T19:00", "△", "a");
+  await assert.rejects(A, /通信エラー/);
+  const C = answer(poll, "2026-12-27T19:00", "×", "a"); // A が失敗し、B が返る前に押す
+  await B;
+  const r = await C;
+  assert.deepEqual(sent[1], { "2026-12-26T19:00": "△" }, "失敗した A の ○ は B に入れない");
+  assert.deepEqual(r.myAnswers, { "2026-12-26T19:00": "△", "2026-12-27T19:00": "×" });
+});
+
+test("送る途中のものがなければ、画面を更新したあとの答えから始める（別のタブの変更を消さない。確認役の指摘）", async () => {
+  const answer = createAnswerSender(async (pollId, answers) => ({ id: pollId, myAnswers: answers }));
+  await answer({ id: "p1", myAnswers: {} }, "2026-12-25T19:00", "○", "a"); // タブA
+  // タブBで 12/25 ×・12/26 ○ にしたあと、タブAで更新した画面
+  const refreshed = { id: "p1", myAnswers: { "2026-12-25T19:00": "×", "2026-12-26T19:00": "○" } };
+  const r = await answer(refreshed, "2026-12-27T19:00", "△", "a");
+  assert.deepEqual(r.myAnswers, { "2026-12-25T19:00": "×", "2026-12-26T19:00": "○", "2026-12-27T19:00": "△" });
 });
