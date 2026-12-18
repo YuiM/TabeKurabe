@@ -34,6 +34,8 @@
         <button type="button" id="locate" class="chip" aria-pressed="false">📍 現在地</button>
         <button type="button" id="toggle-options" class="chip" aria-expanded="true" aria-controls="options">条件 <span id="options-count"></span><span aria-hidden="true">▾</span></button>
       </div>
+      <!-- 言葉から読み替えた条件（「4000円」→ 予算〜4,000円）。✕ で外す（B-068） -->
+      <p id="read-words" class="read-words" aria-live="polite" hidden></p>
       <div id="options">
         <div class="row options">
           <label>範囲

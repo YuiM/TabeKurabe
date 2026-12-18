@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readQueryWords } from "../public/query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "../public/query-words.js";
 
 const pick = (r) => [r.keyword, r.filters, r.party, r.genre, r.words];
 
@@ -41,4 +41,51 @@ test("条件にない言葉だけなら何も変えない（女子会・接待�
   }
   // 空白のゆれ（全角の空白）はまとめる
   assert.equal(readQueryWords("天神　女子会").keyword, "天神 女子会");
+});
+
+test("予算の言葉：「4000円」は上限、「8000円以上」は下限、「3000〜4000円」「3000円台」は両方（B-068）", () => {
+  const b = (k) => { const r = readQueryWords(k); return [r.keyword, r.budgetMin, r.budgetMax, r.words]; };
+  // 「天神 女子会 4000円」はキーワードのままだと 1店、上限 4,000円にすると 21店（2026-12-18 の実データ）
+  assert.deepEqual(b("天神 女子会 4000円"), ["天神 女子会", null, 4000, ["4000円"]]);
+  assert.deepEqual(b("天神 3000〜4000円"), ["天神", 3000, 4000, ["3000〜4000円"]]);
+  assert.deepEqual(b("天神 3000～4000円"), ["天神", 3000, 4000, ["3000~4000円"]]); // 全角のチルダ
+  assert.deepEqual(b("西新 3000円台"), ["西新", 3000, 4000, ["3000円台"]]);
+  assert.deepEqual(b("丸の内 接待 1万円以上"), ["丸の内 接待", 10000, null, ["1万円以上"]]);
+  assert.deepEqual(b("丸の内 1.5万円〜"), ["丸の内", 15000, null, ["1.5万円〜"]]);
+  assert.deepEqual(b("新宿 予算5000円"), ["新宿", null, 5000, ["予算5000円"]]);
+  assert.deepEqual(b("新宿 予算5000"), ["新宿", null, 5000, ["予算5000"]]);
+  assert.deepEqual(b("新宿 ５０００円まで"), ["新宿", null, 5000, ["5000円まで"]]);
+  // 選択肢にない金額は、入るいちばん近い選択肢に（上限は上へ・下限は下へ）
+  assert.equal(readQueryWords("天神 4,500円まで").budgetMax, 5000);
+  assert.equal(readQueryWords("天神 9000円以上").budgetMin, 8000);
+});
+
+test("予算に読めない言葉はそのまま：円も「予算」も無い数字・選択肢より高い上限・2つ目の予算", () => {
+  assert.deepEqual(readQueryWords("博多 2000").words, []);
+  assert.deepEqual(readQueryWords("博多 3万円").words, []); // 上限の選択肢は 20,000円まで
+  assert.deepEqual(readQueryWords("博多 1500円以上").words, []); // 下限の選択肢は 2,000円から
+  // 予算は1つだけ読む
+  assert.deepEqual(readQueryWords("天神 4000円 5000円以上").keyword, "天神 5000円以上");
+});
+
+test("カード・夜遅くの言葉を条件に（B-068）", () => {
+  assert.deepEqual(pick(readQueryWords("天神 カードOK 深夜")), ["天神", ["card", "midnight"], null, null, ["カードOK", "深夜"]]);
+  assert.deepEqual(readQueryWords("新宿 朝まで").filters, ["midnight"]);
+  assert.deepEqual(readQueryWords("新宿 クレジットカード").filters, ["card"]);
+});
+
+test("外した言葉を投票のタイトルから除く：語の頭に付いた部分も（ママ友ランチ → ランチ）", () => {
+  assert.equal(dropWordFromTyped("天神 女子会 駅近 4000円", "駅近"), "天神 女子会 4000円");
+  assert.equal(dropWordFromTyped("博多 ママ友ランチ", "ママ友"), "博多 ランチ");
+  assert.equal(dropWordFromTyped("西新　慰労会", "慰労会"), "西新"); // 全角の空白
+  assert.equal(dropWordFromTyped("博多 ママ友", "ママ友"), "博多");
+});
+
+test("読み替えた条件の帯：外した・手で値を変えた条件は消す", () => {
+  const read = [{ key: "budget_max", value: "4000" }, { key: "filter:private_room", value: "on" }];
+  const now = (m) => (k) => m[k] ?? "";
+  assert.deepEqual(readConditionsStillOn(read, now({ budget_max: "4000", "filter:private_room": "on" })).map((r) => r.key), ["budget_max", "filter:private_room"]);
+  // 上限を手で〜7,000円に変えたら、言葉から読んだ条件ではない
+  assert.deepEqual(readConditionsStillOn(read, now({ budget_max: "7000", "filter:private_room": "on" })).map((r) => r.key), ["filter:private_room"]);
+  assert.deepEqual(readConditionsStillOn(read, now({})), []);
 });
