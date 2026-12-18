@@ -19,6 +19,9 @@ const FILTER_WORDS = [
   ["駐車場", "parking"], ["駐車場あり", "parking"],
   ["バリアフリー", "barrier_free"], ["車椅子", "barrier_free"], ["車いす", "barrier_free"],
   ["英語メニュー", "english"],
+  // B-068：カード・夜遅く（ホットペッパーの「カードOK」「23時以降も営業」）
+  ["カードOK", "card"], ["カード可", "card"], ["カード払い", "card"], ["クレジットカード", "card"], ["クレカ", "card"],
+  ["深夜営業", "midnight"], ["深夜", "midnight"], ["朝まで", "midnight"], ["24時間営業", "midnight"], ["24時間", "midnight"], ["23時以降", "midnight"],
 ].sort((a, b) => b[0].length - a[0].length); // 長い言葉を先に（「子連れOK」を「子連れ」より先に）
 
 // 言葉 → ジャンル（ホットペッパーのジャンルコード）。店名の一部のこともあるので、1語そのままのときだけ
@@ -40,6 +43,56 @@ function partyOf(word) {
   return PARTY_STEPS.filter((s) => s <= n).pop();
 }
 
+// 予算の選択肢（index.html の #budget-min「N円〜」と #budget「〜N円」と同じ）
+export const BUDGET_MIN_STEPS = [2000, 3000, 4000, 5000, 6000, 8000, 10000, 15000];
+export const BUDGET_MAX_STEPS = [1000, 2000, 3000, 4000, 5000, 7000, 10000, 15000, 20000];
+
+// 「4000」「4,000」「1万」「1.5万」「5千」→ 円の数。読めなければ NaN
+function yen(text) {
+  const m = text.match(/^(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(万|千)?$/);
+  if (!m) return NaN;
+  const n = Number(m[1].replaceAll(",", "")) * (m[2] === "万" ? 10000 : m[2] === "千" ? 1000 : 1);
+  return Number.isInteger(n) ? n : NaN;
+}
+const NUM = "(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)(万|千)?";
+const atMost = (n) => BUDGET_MAX_STEPS.find((s) => s >= n) ?? null; // 上限：その金額が入るいちばん小さい選択肢（4500円 → 〜5,000円）
+const atLeast = (n) => BUDGET_MIN_STEPS.filter((s) => s <= n).pop() ?? null; // 下限：その金額以下でいちばん大きい選択肢
+
+// 予算の言葉（B-068）。ホットペッパーのキーワードでは「天神 女子会 4000円」は 1店、「天神 女子会」＋〜4,000円は 21店（2026-12-18 の実データ）。
+// 「4000円」「4000円まで」「〜4000円」「予算4000」→ 上限、「8000円以上」「1万円〜」→ 下限、
+// 「3000〜4000円」→ 下限と上限、「3000円台」→ 3,000円〜・〜4,000円。円か「予算」が付いているときだけ（「2000」だけでは読まない）
+function budgetOf(raw) {
+  const budget = raw.startsWith("予算");
+  const word = (budget ? raw.slice(2) : raw).replace(/^[:：は]/, "");
+  const re = (s) => new RegExp(`^${s}$`);
+  let m;
+  const out = (min, max) => {
+    const lo = min == null ? null : atLeast(min);
+    let hi = max == null ? null : atMost(max);
+    if (lo == null && hi == null) return null;
+    if (lo != null && hi != null && lo >= hi) hi = null;
+    return { min: lo, max: hi };
+  };
+  // 範囲：3000〜4000円・3000-4000円・3千〜4千円
+  if ((m = word.match(re(`${NUM}円?[〜~\\-ー]${NUM}円?`))) && (budget || word.endsWith("円"))) {
+    const a = yen(m[1] + (m[2] ?? "")), b = yen(m[3] + (m[4] ?? ""));
+    return a < b ? out(a, b) : null;
+  }
+  // 「3000円台」：その桁の幅（1万円台 → 1万〜2万）
+  if ((m = word.match(re(`${NUM}円台`)))) {
+    const a = yen(m[1] + (m[2] ?? ""));
+    return a >= 1000 ? out(a, a + (a >= 10000 ? 10000 : 1000)) : null;
+  }
+  // 下限：8000円以上・1万円から・8000円〜
+  if ((m = word.match(re(`${NUM}円(以上|から|〜|~)`)))) return out(yen(m[1] + (m[2] ?? "")), null);
+  // 上限：4000円・4000円まで・〜4000円・予算4000
+  if ((m = word.match(re(`[〜~]?${NUM}(円)?(以内|まで|以下|くらい|ぐらい|程度|前後)?`))) && (budget || m[3])) {
+    const n = yen(m[1] + (m[2] ?? ""));
+    return n >= 500 ? out(null, n) : null;
+  }
+  return null;
+}
+
 // 1語の後ろから、こだわり条件の言葉を取れるだけ取る（「ママ友ランチ」→ 残り「ママ友」・lunch）
 function peelFilters(word) {
   const found = [];
@@ -54,14 +107,17 @@ function peelFilters(word) {
 }
 
 // keyword：入力された言葉。genre：いま選んでいるジャンル（選んでいればジャンルの言葉は読み替えない）
-// 戻り値：{ keyword（残りの言葉）, filters（足す条件）, party（人数・なければ null）, genre（なければ null）, words（読み替えた言葉） }
+// 戻り値：{ keyword（残りの言葉）, filters（足す条件）, party（人数・なければ null）, genre（なければ null）,
+//   budgetMin・budgetMax（予算の選択肢の値・なければ null）, words（読み替えた言葉） }
 export function readQueryWords(keyword, { genre = "" } = {}) {
   const words = String(keyword ?? "").normalize("NFKC").split(/\s+/).filter(Boolean);
-  const out = { keyword: words.join(" "), filters: [], party: null, genre: null, words: [] };
+  const out = { keyword: words.join(" "), filters: [], party: null, genre: null, budgetMin: null, budgetMax: null, words: [] };
   const keep = [];
   for (const word of words) {
     const party = partyOf(word);
     if (party && out.party === null) { out.party = party; out.words.push(word); continue; }
+    const budget = out.budgetMin === null && out.budgetMax === null ? budgetOf(word) : null;
+    if (budget) { out.budgetMin = budget.min; out.budgetMax = budget.max; out.words.push(word); continue; }
     if (!genre && !out.genre && Object.hasOwn(GENRE_WORDS, word)) { out.genre = GENRE_WORDS[word]; out.words.push(word); continue; }
     const { rest, found } = peelFilters(word);
     if (!found.length) { keep.push(word); continue; }

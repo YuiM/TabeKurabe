@@ -7,12 +7,14 @@ let position = null;
 // 「近くの似たお店」：この店の位置を中心に、同じジャンルの店を探しているとき { key, name, lat, lng, prevKeyword }
 let anchor = null;
 let filterLabels = {};
+// 言葉から読み替えた条件（relax と同じ key：「filter:child」「budget_max」など）。検索欄の下に ✕ 付きで出す（B-068）
+let readKeys = [];
 const activeFilters = new Set();
 const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v36";
+const APP_VERSION = "tabekurabe-v37";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -445,23 +447,46 @@ function showSkeleton() {
 
 // 0件・少ないとき：条件を1つ外したら何店になるかを出し、押すとその条件だけ外して探し直す（B-058）
 const RELAX_FEW = 5;
-function relaxLabel(key) {
+// 条件の名前（「予算〜4,000円」「子連れOK」「「ママ友」」）。key は relax の API と同じ
+function conditionLabel(key) {
   const opt = (id) => $(id).selectedOptions[0]?.textContent ?? "";
-  if (key === "party") return `${opt("party")}を外す`;
-  if (key === "genre") return `${opt("genre")}を外す`;
-  if (key === "budget_max") return `予算${opt("budget")}を外す`;
-  if (key === "budget_min") return `予算${opt("budget-min")}を外す`;
-  if (key === "open_now") return `${$("when").value ? "その時間に営業" : "営業中"}を外す`;
-  if (key.startsWith("filter:")) return `${filterLabels[key.slice(7)] ?? key.slice(7)}を外す`;
-  if (key.startsWith("word:")) return `「${key.slice(5)}」を外す`;
+  if (key === "party") return opt("party");
+  if (key === "genre") return opt("genre");
+  if (key === "budget_max") return `予算${opt("budget")}`;
+  if (key === "budget_min") return `予算${opt("budget-min")}`;
+  if (key === "open_now") return $("when").value ? "その時間に営業" : "営業中";
+  if (key.startsWith("filter:")) return filterLabels[key.slice(7)] ?? key.slice(7);
+  if (key.startsWith("word:")) return `「${key.slice(5)}」`;
   return null;
+}
+// その条件がいま効いているか（言葉から読み替えた条件を、外されたら帯から消すため）
+function conditionOn(key) {
+  if (key === "party") return Boolean($("party").value);
+  if (key === "genre") return Boolean($("genre").value);
+  if (key === "budget_max") return Boolean($("budget").value);
+  if (key === "budget_min") return Boolean($("budget-min").value);
+  if (key.startsWith("filter:")) return activeFilters.has(key.slice(7));
+  return false;
+}
+function relaxLabel(key) {
+  const label = conditionLabel(key);
+  return label && `${label}を外す`;
 }
 function dropCondition(key) {
   if (key === "party") $("party").value = "";
   else if (key === "genre") $("genre").value = "";
   else if (key === "budget_max") $("budget").value = "";
   else if (key === "budget_min") $("budget-min").value = "";
-  else if (key.startsWith("word:")) $("keyword").value = $("keyword").value.trim().split(/\s+/).filter((w) => w !== key.slice(5)).join(" ");
+  else if (key.startsWith("word:")) {
+    const before = $("keyword").value.trim();
+    $("keyword").value = before.split(/\s+/).filter((w) => w !== key.slice(5)).join(" ");
+    // 言葉から読み替えた条件の帯は残す（「博多 ママ友ランチ」で「ママ友」を外しても、ランチは言葉から読んだまま）
+    // 投票のタイトル（入力された言葉）からも外した言葉を除く
+    if (typedKeyword?.rest === before) {
+      typedKeyword.rest = $("keyword").value.trim();
+      typedKeyword.typed = typedKeyword.typed.split(/\s+/).filter((w) => w !== key.slice(5)).join(" ");
+    }
+  }
   else {
     const f = key === "open_now" ? OPEN_NOW : key.slice(7);
     activeFilters.delete(f);
@@ -484,8 +509,9 @@ async function showRelax(params, seq, current) {
   if (!better.length) return;
   const parts = () => [
     el("p", { className: "relax-title", textContent: current ? `${current}店だけでした。条件を1つ外すと：` : "条件を1つ外すと：" }),
-    el("div", { className: "row center" }, better.map((o) => el("button", { type: "button", className: "chip relax-chip",
-      textContent: `${relaxLabel(o.key)}（${o.count}${o.more ? "店以上" : "店"}）`, onclick: () => dropCondition(o.key) })))];
+    // 件数は「（99店 / 以上）」と折り返さないかたまりに（文字を大きくしたとき。B-067）
+    el("div", { className: "row center" }, better.map((o) => el("button", { type: "button", className: "chip relax-chip", onclick: () => dropCondition(o.key) },
+      relaxLabel(o.key), el("span", { className: "count", textContent: `（${o.count}${o.more ? "店以上" : "店"}）` }))))];
   // 0件なら「見つかりませんでした」の中、「条件をすべて外す」の上に。少ないときは一覧の後ろに
   const empty = $("results").querySelector(".empty");
   if (empty) empty.lastElementChild.before(el("div", { className: "relax" }, parts()));
@@ -517,7 +543,9 @@ function emptyState() {
   }
   return el("li", { className: "empty" },
     el("p", { className: "empty-title", textContent: "条件に合うお店が見つかりませんでした" }),
-    el("p", { className: "hint", textContent: actions.length ? "条件をゆるめると見つかるかもしれません" : "キーワードを変えて探してみてください" }),
+    // 言葉が2つ以上あれば、下に「「慰労会」を外す」が出ることがある（B-067）
+    el("p", { className: "hint", textContent: actions.length ? "条件をゆるめると見つかるかもしれません"
+      : $("keyword").value.trim().split(/\s+/).length > 1 ? "言葉を1つ外すか、変えて探してみてください" : "キーワードを変えて探してみてください" }),
     el("div", { className: "row center" }, actions));
 }
 
@@ -1547,25 +1575,50 @@ const whenHour = () => (activeFilters.has("lunch") ? "12:00" : "19:00");
 // 検索の言葉のうち、こだわり条件・人数・ジャンルにあるもの（「子連れ」「ランチ」「20人」「焼肉」）を条件に移す（B-066）。
 // ホットペッパーのキーワードは店の紹介文との一致なので、「博多 子連れ ランチ」は 0件、「博多」＋子連れOK・ランチは 100店以上になる
 let typedKeyword = null; // { typed: 入力された言葉, rest: 条件に移したあとの言葉 }。投票のタイトルには入力された言葉を使う
+const hasOption = (id, v) => [...$(id).options].some((o) => o.value === v);
 function moveWordsToConditions() {
-  const r = readQueryWords($("keyword").value, { genre: $("genre").value });
-  if (!r.words.length) return;
-  // 言葉がすべて条件になり、地名も現在地もなくなるときは、そのまま言葉で探す
-  if (!r.keyword && !position && !anchor) return;
   const typed = $("keyword").value.trim();
-  const moved = [];
+  // 言葉を打ち直したら、前の読み替えの帯は消す（条件そのものは今までどおり残す）
+  if (typedKeyword && typedKeyword.rest !== typed) readKeys = [];
+  const r = readQueryWords(typed, { genre: $("genre").value });
+  if (!r.words.length) { renderReadWords(); return; }
+  // 言葉がすべて条件になり、地名も現在地もなくなるときは、そのまま言葉で探す
+  if (!r.keyword && !position && !anchor) { renderReadWords(); return; }
+  const keys = [];
   for (const f of r.filters) {
+    keys.push(`filter:${f}`);
     if (activeFilters.has(f)) continue;
     activeFilters.add(f);
     for (const c of document.querySelectorAll("#filters .chip")) if (c.dataset.key === f) c.setAttribute("aria-pressed", "true");
   }
-  if (r.party && !$("party").value) $("party").value = String(r.party);
-  if (r.genre && [...$("genre").options].some((o) => o.value === r.genre)) $("genre").value = r.genre;
-  moved.push(...r.words);
+  if (r.party && !$("party").value && hasOption("party", String(r.party))) { $("party").value = String(r.party); keys.push("party"); }
+  if (r.genre && hasOption("genre", r.genre)) { $("genre").value = r.genre; keys.push("genre"); }
+  // 予算は、打った言葉を優先して下限・上限とも置き換える（「4000円」と打ったのに前に選んだ 5,000円〜 が残ると、言葉が黙って消えたように見える）
+  if (r.budgetMin || r.budgetMax) {
+    const min = r.budgetMin && hasOption("budget-min", String(r.budgetMin)) ? String(r.budgetMin) : "";
+    const max = r.budgetMax && hasOption("budget", String(r.budgetMax)) ? String(r.budgetMax) : "";
+    $("budget-min").value = min;
+    $("budget").value = max;
+    if (min) keys.push("budget_min");
+    if (max) keys.push("budget_max");
+  }
   $("keyword").value = r.keyword;
   typedKeyword = { typed, rest: r.keyword };
+  readKeys = keys;
   updateOptionsCount();
-  toast(`${moved.map((w) => `「${w}」`).join("")}を条件にしました（条件の欄で外せます）`);
+}
+
+// 検索欄の下：「言葉から条件にしました：予算〜4,000円 ✕ 子連れOK ✕」。✕ でその条件だけ外して探し直す。
+// 前はお知らせ（トースト）が3秒で消え、何が条件になったか・どう外すかが残らなかった（B-068）
+function renderReadWords() {
+  const box = $("read-words");
+  const keys = readKeys.filter((k) => conditionOn(k));
+  box.hidden = !keys.length;
+  box.replaceChildren(...(keys.length ? [
+    el("span", { className: "read-words-label", textContent: "言葉から条件にしました：" }),
+    ...keys.map((k) => el("button", { type: "button", className: "chip read-chip", ariaLabel: `${conditionLabel(k)}を外して探し直す`, onclick: () => dropCondition(k) },
+      conditionLabel(k), el("span", { ariaHidden: "true", textContent: " ✕" }))),
+  ] : []));
 }
 
 async function search({ more = false, collapse = false } = {}) {
@@ -1637,6 +1690,7 @@ function updateOptionsCount() {
   if (chip) chip.textContent = $("when").value ? "その時間に営業" : "営業中";
   for (const o of $("when").options) if (o.value === "today" || o.value === "tomorrow") o.textContent = `${o.value === "today" ? "今日" : "明日"} ${whenHour()}`;
   $("options-count").textContent = n ? `（${n}）` : "";
+  renderReadWords();
 }
 
 // ---- 最初の画面：近くを探す・最近の検索 ----

@@ -177,7 +177,13 @@ a.tabelog { color: var(--tabelog); } a.ikyu { color: var(--ikyu); }
 li.relax { padding: 16px; background: var(--card); border: 1px dashed var(--line); border-radius: var(--radius); }
 .empty .relax { margin: 0 0 12px; }
 .relax-title { margin: 0 0 8px; font-weight: 700; }
-.relax-chip { white-space: normal; text-align: left; }
+.relax-chip { display: inline-block; white-space: normal; text-align: left; } /* 文と件数を1つの流れで折り返す（flex だと「を外 / す （9店）」と2列になる） */
+.relax-chip .count { white-space: nowrap; } /* 「（99店 / 以上）」と折り返さない（B-067） */
+.read-words { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; font-size: .85rem; color: var(--muted); }
+.read-words[hidden] { display: none; }
+.read-words-label { font-weight: 600; }
+.read-chip span { margin-left: 4px; }
+.read-chip { min-height: 36px; padding: 2px 10px; background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-size: .85rem; }
 
 .more { display: block; margin: 0 auto 24px; min-height: 44px; padding: 8px 28px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: var(--card); color: var(--accent); font-weight: 700; }
 .more[hidden] { display: none; }
