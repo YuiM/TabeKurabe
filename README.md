@@ -81,7 +81,7 @@ server/
   index.js          起動・環境変数
   app.js            HTTP サーバー（/api/search・/api/search/relax・/api/areas・/api/polls・/api/health、静的配信）
   merge.js          同じ店の統合・並び替え
-  polls.js          投票（作成・投票・集計・日程・しめきり・決定・ひとこと・割り勘の人数）
+  polls.js          投票（作成・投票・集計・日程・しめきり・決定・ひとこと・参加人数）
   areas.js          キーワードの地名 → ホットペッパーのエリア
   hours.js          営業時間の文章 → 営業中・何時から・本日定休
   holidays.js       日本の祝日（振替休日・国民の休日・春分秋分を含む）
