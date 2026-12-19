@@ -220,6 +220,7 @@ footer a { color: inherit; }
 .tray.bump { animation: bump .35s ease; }
 @keyframes bump { 40% { transform: translateX(-50%) scale(1.04); } }
 #tray-count { font-weight: 700; margin-right: auto; white-space: nowrap; }
+#tray-count small { display: block; font-size: .72em; font-weight: 400; line-height: 1.2; } /* 候補を入れた地域（B-084） */
 .tray button { white-space: nowrap; }
 .tray .primary { min-height: 44px; padding: 6px 12px; }
 .tray .chip { padding: 4px 10px; }
@@ -245,6 +246,10 @@ footer a { color: inherit; }
 .compare .remove { margin-top: 4px; font-size: .75rem; border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 4px 0; }
 .compare td.yes { color: var(--accent); font-weight: 700; }
 .compare td.no { color: var(--muted); }
+/* 長い文は3行まで（B-085） */
+.compare .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.compare .clamp.open { display: block; }
+.compare .more-text { display: block; margin-top: 2px; padding: 8px 0; min-height: 44px; border: 0; background: none; color: var(--muted); text-decoration: underline; font-size: .8rem; }
 .compare td .links { margin: 0; flex-direction: column; align-items: flex-start; }
 .voter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: .9rem; }
 .voter[hidden] { display: none; }

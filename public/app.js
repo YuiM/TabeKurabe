@@ -16,7 +16,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v42";
+const APP_VERSION = "tabekurabe-v43";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -49,7 +49,7 @@ function saveShortlist() {
 function togglePick(shop) {
   if (shortlist.has(shop.key)) shortlist.delete(shop.key);
   else if (shortlist.size >= MAX_SHORTLIST) return toast(`候補は${MAX_SHORTLIST}店までです`);
-  else shortlist.set(shop.key, shop);
+  else shortlist.set(shop.key, searchArea ? { ...shop, pickedIn: searchArea } : shop);
   saveShortlist();
 }
 
@@ -67,11 +67,23 @@ function pickButton(shop) {
   return pick;
 }
 
+// いま探している地域（「天神」）。候補を入れた地域と違えば、帯に「天神の候補」と出す
+// （博多を探しているのに、前に天神で入れた候補が「候補3店」とだけ出て、どこの店か分からなかった。B-084）
+let searchArea = null;
+function trayArea() {
+  const areas = new Set([...shortlist.values()].map((s) => s.pickedIn ?? null));
+  const [area] = areas;
+  return areas.size === 1 && area && searchArea && area !== searchArea ? area : null;
+}
+let trayCount = 0;
 function renderTray() {
-  const before = $("tray-count").textContent;
+  const before = trayCount;
+  trayCount = shortlist.size;
   $("tray").hidden = shortlist.size === 0;
-  $("tray-count").textContent = `候補${shortlist.size}店`;
-  if (before && before !== $("tray-count").textContent) {
+  // 地域は小さく上の行に（「丸の内の候補1店」を1行にすると、ふだんの文字の大きさでも ✕ が次の行に落ちた）
+  const area = trayArea();
+  $("tray-count").replaceChildren(...(area ? [el("small", { textContent: `${area}の` })] : []), `候補${shortlist.size}店`);
+  if (before && before !== trayCount) {
     $("tray").classList.remove("bump");
     void $("tray").offsetWidth; // アニメーションをやり直す
     $("tray").classList.add("bump");
@@ -113,9 +125,18 @@ function syncSaveButton(btn) {
 function saveButton(shop) {
   const btn = el("button", { type: "button", className: "save" });
   btn.dataset.save = shop.key;
-  btn.addEventListener("click", () => openSaveDialog(shop));
+  btn.addEventListener("click", () => (mylist.has(shop.key) ? openSaveDialog(shop) : quickSave(shop)));
   syncSaveButton(btn);
   return btn;
+}
+
+// まだ保存していない店は、1回押すだけで「行きたい」に残す（家事の合間に使う P3 は、ダイアログで2タップ目が要った。B-083）。
+// メモ・「行った」・削除は、もう一度押して開くダイアログで
+function quickSave(shop) {
+  if (mylist.size >= MYLIST_MAX) return toast(`マイリストは${MYLIST_MAX}店までです`);
+  mylist.set(shop.key, { shop, status: "want", memo: "", savedAt: Date.now(), updatedAt: Date.now(), rating: null, visitedOn: null });
+  saveMylist();
+  toast("「行きたい」に保存しました。もう一度押すと、メモや「行った」を付けられます");
 }
 
 const todayJst = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -514,10 +535,11 @@ async function showRelax(params, seq, current) {
     // 件数は「（99店 / 以上）」と折り返さないかたまりに（文字を大きくしたとき。B-067）
     el("div", { className: "row center" }, better.map((o) => el("button", { type: "button", className: "chip relax-chip", onclick: () => dropCondition(o.key) },
       relaxLabel(o.key), el("span", { className: "count", textContent: `（${o.count}${o.more ? "店以上" : "店"}）` }))))];
-  // 0件なら「見つかりませんでした」の中、「条件をすべて外す」の上に。少ないときは一覧の後ろに
+  // 0件なら「見つかりませんでした」の中、「条件をすべて外す」の上に。
+  // 少ないときは一覧の前に（後ろだと4店のカードの下で、スクロールしないと見えなかった。「丸の内 個室 接待」4店。B-081）
   const empty = $("results").querySelector(".empty");
   if (empty) empty.lastElementChild.before(el("div", { className: "relax" }, parts()));
-  else $("results").append(el("li", { className: "relax" }, parts()));
+  else $("results").prepend(el("li", { className: "relax" }, parts()));
 }
 const hasConditions = () => Boolean(activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("genre").value);
 // 外して試せるものがあるか：条件か、キーワードに地名のほかの言葉（「博多 ママ友」の「ママ友」）がある（B-066）
@@ -583,6 +605,21 @@ const ROWS = [
   ["バリアフリー", (s) => s.hotpepper?.barrierFree ?? yn(s.hotpepper?.features?.barrier_free)],
 ];
 
+// 比較表の長い文（ホットペッパーの定休日に「12月26日から1月7日につきましてはお席時間に規定があります。NETの…」など）は
+// 3行で切って「続きを読む」で開く。そのままだと表が縦に7行以上伸びて、ほかの店と比べにくかった（B-085）
+const LONG_TEXT = 40;
+function longText(v) {
+  if (typeof v !== "string" || v.length <= LONG_TEXT) return v;
+  const text = el("span", { className: "clamp", textContent: v });
+  const more = el("button", { type: "button", className: "more-text", textContent: "続きを読む", ariaExpanded: "false" });
+  more.addEventListener("click", () => {
+    const open = text.classList.toggle("open");
+    more.textContent = open ? "閉じる" : "続きを読む";
+    more.setAttribute("aria-expanded", String(open));
+  });
+  return [text, more];
+}
+
 let compareKind = null; // shortlist（自分の候補）/ poll（投票）/ shared（共有リンク）
 function openCompare(shops, { title = "候補をくらべる", shared = false, poll = null } = {}) {
   const dialog = $("compare");
@@ -610,7 +647,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
         shops.map((s) => {
           const v = get(s) || "—";
           const cls = [v === "○" ? "yes" : v === "×" ? "no" : "", best.has(s.key) ? "best" : ""].filter(Boolean).join(" ");
-          const td = el("td", { textContent: v, className: cls, title: best.has(s.key) ? "候補の中でいちばん" : "" });
+          const td = el("td", { className: cls, title: best.has(s.key) ? "候補の中でいちばん" : "" }, longText(v));
           // 「いちばん」の判子（安・近・広・大・良）。CSS が data-hanko を朱の丸枠で表示する
           if (best.has(s.key)) td.dataset.hanko = BEST[name].hanko;
           return td;
@@ -627,6 +664,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
       const btn = el("button", { type: "button", className: "vote", disabled: Boolean(poll.decided) },
         ...(poll.decided ? [`${n}票`] : [mine ? "✓ 投票済み" : "ここがいい", el("span", { className: "count", textContent: `（${n}票）` })]));
       btn.setAttribute("aria-pressed", String(mine));
+      btn.dataset.place = `vote:${s.id}`;
       btn.addEventListener("click", () => castVote(poll, s.id, shops));
       const names = poll.voters.filter((v) => v.shopId === s.id).map((v) => v.name).join("、");
       const cls = poll.decided ? (poll.decided === s.id ? "chosen" : "") : n && n === leader ? "lead" : "";
@@ -963,10 +1001,33 @@ async function api(path, { method = "GET", body } = {}) {
 let currentPoll = null;
 let pollShops = [];
 
+// 押したボタンを、描き直したあとも画面の同じ所に置く（B-082・B-086）。
+// iPhone の Safari には描き直しで見ている所を保つ仕組み（scroll anchoring）がなく、答えるたびに表が描き直されると
+// 位置が上下にずれ、名前を入れたまま押したときはキーボードが閉じてさらに大きくずれて、続けて押した ○△× が外れていた
+let place = null; // { key, top, until }
+const placed = (key) => $("compare").querySelector(`[data-place="${CSS.escape(key)}"]`);
+function holdPlace(key) {
+  if (place?.key === key && Date.now() <= place.until) return; // 指が触れたときに覚えた位置を使う
+  const b = placed(key);
+  place = b ? { key, top: b.getBoundingClientRect().top, until: Date.now() + 2000 } : null;
+}
+function restorePlace() {
+  if (!place || Date.now() > place.until || !$("compare").open) return;
+  const b = placed(place.key);
+  if (b) $("compare").scrollTop += b.getBoundingClientRect().top - place.top;
+}
+
+// 指が触れた時点で覚える（Safari は触れた時点で名前の欄が外れてキーボードが閉じ始め、click のときにはもう動いている）
+$("compare").addEventListener("pointerdown", (e) => {
+  const b = e.target.closest?.("[data-place]");
+  if (b) { place = null; holdPlace(b.dataset.place); }
+}, true);
+
 async function castVote(poll, shopId, shops) {
   const name = $("voter-name").value.trim();
   if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
   storage.set(NAME_KEY, name);
+  holdPlace(`vote:${shopId}`);
   try {
     const undo = poll.myVote === shopId;
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/vote`, {
@@ -974,6 +1035,7 @@ async function castVote(poll, shopId, shops) {
       body: undo ? { voter: voterToken } : { voter: voterToken, name, shopId },
     });
     openCompare(shops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    restorePlace();
     toast(undo ? "投票を取り消しました" : "投票しました");
   } catch (e) {
     toast(e.message);
@@ -1133,6 +1195,7 @@ function renderSchedule(poll) {
     const choose = Object.entries(MARKS).map(([a, mark]) => {
       const b = el("button", { type: "button", className: `mark ${a}`, textContent: mark, disabled: closed, ariaLabel: `${fmtDate(d.date)}：${mark}` });
       b.setAttribute("aria-pressed", String(mine === a));
+      b.dataset.place = `date:${d.date}:${a}`;
       b.addEventListener("click", () => answerDate(poll, d.date, a));
       return b;
     });
@@ -1169,9 +1232,11 @@ async function answerDate(poll, date, a) {
   const name = $("voter-name").value.trim();
   if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
   storage.set(NAME_KEY, name);
+  holdPlace(`date:${date}:${a}`);
   try {
     currentPoll = await sendAnswers(poll, date, a, name);
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    restorePlace();
   } catch (e) {
     toast(e.message);
   }
@@ -1663,6 +1728,7 @@ async function search({ more = false, collapse = false } = {}) {
   try {
     const data = await api(`/api/search?${params}`);
     if (seq !== searchSeq) return; // もっと新しい検索が出ている
+    if (!more) { searchArea = data.area?.name ?? null; renderTray(); }
     const notes = [];
     if (data.demo) notes.push("デモモードです（API キー未設定のため架空のサンプル店舗を表示しています）");
     for (const s of data.status.filter((s) => !s.ok)) notes.push(`${SOURCE_LABEL[s.source]} から取得できませんでした：${s.error}`);
@@ -1889,6 +1955,7 @@ if (window.visualViewport) {
     root.classList.toggle("kb-open", keyboard);
     root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
     root.style.setProperty("--vv-h", `${Math.round(vv.height)}px`);
+    if (!keyboard) requestAnimationFrame(restorePlace); // 名前の欄から ○△× を押してキーボードが閉じたとき（B-082）
     const active = document.activeElement;
     if (keyboard && active?.closest("dialog[open]")) requestAnimationFrame(() => active.scrollIntoView({ block: "nearest" }));
   };
