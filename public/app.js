@@ -16,7 +16,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v43";
+const APP_VERSION = "tabekurabe-v44";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -132,9 +132,12 @@ function saveButton(shop) {
 
 // まだ保存していない店は、1回押すだけで「行きたい」に残す（家事の合間に使う P3 は、ダイアログで2タップ目が要った。B-083）。
 // メモ・「行った」・削除は、もう一度押して開くダイアログで
+// 候補の帯のための印（候補を入れた地域）は、マイリストには残さない
+const plainShop = ({ pickedIn, ...shop }) => shop;
+
 function quickSave(shop) {
   if (mylist.size >= MYLIST_MAX) return toast(`マイリストは${MYLIST_MAX}店までです`);
-  mylist.set(shop.key, { shop, status: "want", memo: "", savedAt: Date.now(), updatedAt: Date.now(), rating: null, visitedOn: null });
+  mylist.set(shop.key, { shop: plainShop(shop), status: "want", memo: "", savedAt: Date.now(), updatedAt: Date.now(), rating: null, visitedOn: null });
   saveMylist();
   toast("「行きたい」に保存しました。もう一度押すと、メモや「行った」を付けられます");
 }
@@ -173,7 +176,7 @@ function submitSave(ev) {
   const rating = Number($("save-form").elements.rating.value) || null;
   const visitedOn = status === "visited" ? ($("save-visited-on").value || todayJst()) : null;
   mylist.set(editing.key, {
-    shop: prev?.shop ?? editing, status, memo, savedAt: prev?.savedAt ?? Date.now(), updatedAt: Date.now(),
+    shop: prev?.shop ?? plainShop(editing), status, memo, savedAt: prev?.savedAt ?? Date.now(), updatedAt: Date.now(),
     rating: status === "visited" ? rating : null, visitedOn,
   });
   mylistTab = status; // 一覧を開いているときは、変更した店が見えるタブに移る
@@ -1025,7 +1028,7 @@ $("compare").addEventListener("pointerdown", (e) => {
 
 async function castVote(poll, shopId, shops) {
   const name = $("voter-name").value.trim();
-  if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
+  if (!name) { place = null; $("voter-name").focus(); return toast("先に名前を入れてください"); }
   storage.set(NAME_KEY, name);
   holdPlace(`vote:${shopId}`);
   try {
@@ -1038,6 +1041,7 @@ async function castVote(poll, shopId, shops) {
     restorePlace();
     toast(undo ? "投票を取り消しました" : "投票しました");
   } catch (e) {
+    place = null;
     toast(e.message);
   }
 }
@@ -1230,7 +1234,7 @@ const sendAnswers = createAnswerSender((pollId, answers, name) => api(`/api/poll
 
 async function answerDate(poll, date, a) {
   const name = $("voter-name").value.trim();
-  if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
+  if (!name) { place = null; $("voter-name").focus(); return toast("先に名前を入れてください"); }
   storage.set(NAME_KEY, name);
   holdPlace(`date:${date}:${a}`);
   try {
@@ -1238,6 +1242,7 @@ async function answerDate(poll, date, a) {
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
     restorePlace();
   } catch (e) {
+    place = null;
     toast(e.message);
   }
 }
