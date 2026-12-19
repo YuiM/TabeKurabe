@@ -952,8 +952,8 @@ async function api(path, { method = "GET", body } = {}) {
       headers: { "X-Voter-Token": voterToken, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body && JSON.stringify(body),
     });
-  } catch {
-    throw new Error(OFFLINE_MESSAGE);
+  } catch (err) {
+    throw new Error(OFFLINE_MESSAGE, { cause: err });
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error ?? `エラーが発生しました（${res.status}）`), { status: res.status });
@@ -1151,7 +1151,7 @@ function renderSchedule(poll) {
           ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideDate(poll, null) })
           : el("button", { type: "button", className: "decide", textContent: "この日に決定", onclick: () => decideDate(poll, d.date) }))),
       // 答えた人の行はいつも出しておく。最初の答えで行が増えると下の日程がずれ、続けて押した ○△× が外れていた（B-078）
-      el("small", { className: "voters", textContent: names || "まだ回答なし" }),
+      el("small", { className: "voters", textContent: names || (closed ? "回答なし" : "まだ回答なし") }),
     );
   });
   box.replaceChildren(

@@ -221,7 +221,7 @@ footer a { color: inherit; }
 @keyframes bump { 40% { transform: translateX(-50%) scale(1.04); } }
 #tray-count { font-weight: 700; margin-right: auto; white-space: nowrap; }
 .tray button { white-space: nowrap; }
-.tray .primary { min-height: 40px; padding: 6px 12px; }
+.tray .primary { min-height: 44px; padding: 6px 12px; }
 .tray .chip { padding: 4px 10px; }
 .toast { position: fixed; inset: auto auto 84px 50%; left: 50%; bottom: 84px; transform: translateX(-50%); margin: 0; border: 0; width: max-content; padding: 10px 16px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: .88rem; z-index: 20; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgb(0 0 0 / .2); }
 .toast[hidden] { display: none; }
