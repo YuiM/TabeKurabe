@@ -37,6 +37,8 @@ body { margin: 0; font-family: var(--gothic); background: var(--bg); color: var(
 h1, .sheet h2, .compare-head h2, .decided > span { font-family: var(--mincho); font-feature-settings: "palt"; letter-spacing: .04em; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; border-radius: 8px; }
 button { font: inherit; cursor: pointer; color: inherit; }
+/* iPhone の Safari で ○△× などを続けて押すと、2回目がダブルタップ（拡大）とみなされて消えることがあった（B-078） */
+button, a, label, select, summary { touch-action: manipulation; }
 button:disabled { cursor: progress; opacity: .6; }
 img { max-width: 100%; }
 
@@ -209,6 +211,10 @@ footer a { color: inherit; }
 .tray[hidden] { display: none; }
 /* 文字を大きくして1行に入らないときは2行に折り返す（はみ出して「投票で決める」や ✕ が切れていた。B-002） */
 .tray { flex-wrap: wrap; }
+/* iPhone の文字サイズが最大（アクセシビリティの特大）だと、帯が4行に折り返して画面の約半分を隠していた（2026-12-19 シミュレーターで確認）。
+   iPhone の標準の道具バーと同じく、帯の文字だけは大きくなりすぎないようにする（「さらに大きな文字」の最初の段階 23px までは今までどおり。B-077） */
+.tray { font-size: min(1em, 22px); }
+.tray button { min-height: 44px; }
 .tray button { flex: 1 0 auto; }
 .tray #tray-clear { flex: 0 0 auto; }
 .tray.bump { animation: bump .35s ease; }

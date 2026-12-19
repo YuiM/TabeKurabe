@@ -16,7 +16,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v40";
+const APP_VERSION = "tabekurabe-v41";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -942,14 +942,21 @@ function renderVoter(poll) {
   $("poll-info").textContent = [answered, until].filter(Boolean).join("・");
 }
 
+// つながらないとき、ブラウザの英語のエラー（Safari は「Load failed」）がそのまま画面に出ていた（B-079）
+const OFFLINE_MESSAGE = "通信できませんでした。電波のよい所で、もう一度お試しください";
 async function api(path, { method = "GET", body } = {}) {
-  const res = await fetch(path, {
-    method,
-    headers: { "X-Voter-Token": voterToken, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body && JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { "X-Voter-Token": voterToken, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error(OFFLINE_MESSAGE);
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `エラーが発生しました（${res.status}）`);
+  if (!res.ok) throw Object.assign(new Error(data.error ?? `エラーが発生しました（${res.status}）`), { status: res.status });
   return data;
 }
 
@@ -1143,7 +1150,8 @@ function renderSchedule(poll) {
         poll.isOwner && (isChosen
           ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideDate(poll, null) })
           : el("button", { type: "button", className: "decide", textContent: "この日に決定", onclick: () => decideDate(poll, d.date) }))),
-      names && el("small", { className: "voters", textContent: names }),
+      // 答えた人の行はいつも出しておく。最初の答えで行が増えると下の日程がずれ、続けて押した ○△× が外れていた（B-078）
+      el("small", { className: "voters", textContent: names || "まだ回答なし" }),
     );
   });
   box.replaceChildren(
@@ -1224,7 +1232,8 @@ async function loadPoll(id, { justCreated = false } = {}) {
     showPollNotice();
     if (justCreated) toast("投票ページを作りました。「LINEで送る」でみんなに送ってください");
   } catch (e) {
-    $("summary").textContent = e.message;
+    // 受け取った人が行き止まりにならないよう、次にすることを添える（B-080）
+    $("summary").textContent = e.status === 404 ? `${e.message}。送ってくれた人に、リンクをもう一度送ってもらってください` : e.message;
   }
 }
 
