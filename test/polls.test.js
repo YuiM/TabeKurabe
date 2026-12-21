@@ -434,3 +434,42 @@ test("参加する人数：作成時とあとから決められ、お店か日�
   assert.equal((await put({ voter: VOTER_A, headcount: 8 })).status, 409, "決定後は変えられない");
   assert.equal((await fetch(`${app.base}/api/polls/AAAAAAAAAAAAAAAA/headcount`, json("PUT", { voter: VOTER_A, headcount: 8 }))).status, 404);
 });
+
+test("参加する人の名前：幹事にだけ、まだ答えていない人を返す（B-074）", async (t) => {
+  const app = await start({ clock: () => Date.parse("2026-12-09T15:00:00+09:00") });
+  t.after(app.close);
+  const dates = ["2026-12-18T19:00", "2026-12-19T19:00"];
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"], voter: VOTER_A, dates }))).json();
+  const put = (body) => fetch(`${app.base}/api/polls/${id}/members`, json("PUT", body));
+  const view = async (voter) => (await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": voter } })).json();
+  assert.equal((await view(VOTER_A)).members, null, "名前がなければ null");
+
+  assert.equal((await put({ voter: VOTER_B, members: ["さとう"] })).status, 403, "幹事以外");
+  assert.equal((await put({ voter: VOTER_A })).status, 400, "members がない");
+  for (const bad of ["さとう", [1], Array.from({ length: 51 }, (_, i) => `p${i}`)]) assert.equal((await put({ voter: VOTER_A, members: bad })).status, 400);
+  let poll = await (await put({ voter: VOTER_A, members: ["さとう", " たなか ", "サトウ", "", "すずき\u200b", "あ".repeat(30), "こばやし"] })).json();
+  assert.deepEqual(poll.members, ["さとう", "たなか", "すずき", "あ".repeat(20), "こばやし"], "空白・見えない文字・表記ゆれの重複を除き、20文字まで");
+  assert.deepEqual(poll.pending, poll.members);
+
+  // B はお店、C は日程だけ、D はひとことだけ（答えに数えない）、E は名前にない人
+  const C = "c".repeat(32), D = "d".repeat(32), E = "e".repeat(32);
+  await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: VOTER_B, name: "さとうさん", shopId: "demo-hp-0" }));
+  await fetch(`${app.base}/api/polls/${id}/availability`, json("PUT", { voter: C, name: "たなか", answers: { [dates[1]]: "no" } }));
+  await fetch(`${app.base}/api/polls/${id}/comment`, json("PUT", { voter: D, name: "すずき", text: "遅れます" }));
+  await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: E, name: "やまだ", shopId: "demo-hp-1" }));
+  poll = await view(VOTER_A);
+  assert.deepEqual(poll.pending, ["すずき", "あ".repeat(20), "こばやし"]);
+  assert.deepEqual(poll.unlisted, ["やまだ"]);
+  // 幹事でない人には、名前の一覧もまだの人も返さない
+  const other = await view(VOTER_B);
+  assert.ok(!("members" in other) && !("pending" in other) && !("unlisted" in other));
+  assert.ok(!JSON.stringify(await (await fetch(`${app.base}/api/polls/${id}`)).json()).includes("こばやし"));
+
+  poll = await (await put({ voter: VOTER_A, members: [] })).json();
+  assert.equal(poll.members, null, "空でなくせる");
+  poll = await (await put({ voter: VOTER_A, members: null })).json();
+  assert.equal(poll.pending, null);
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0", date: dates[0] }));
+  assert.equal((await put({ voter: VOTER_A, members: ["さとう"] })).status, 409, "決定後は変えられない");
+  assert.equal((await fetch(`${app.base}/api/polls/AAAAAAAAAAAAAAAA/members`, json("PUT", { voter: VOTER_A, members: [] }))).status, 404);
+});

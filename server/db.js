@@ -36,6 +36,8 @@ export function openDb(file = ":memory:") {
   if (!cols.has("deadline")) db.exec("ALTER TABLE polls ADD COLUMN deadline TEXT");
   // 参加する人数（幹事を含む。「8人中3人が回答」を出すため。なければ null）（B-059）
   if (!cols.has("headcount")) db.exec("ALTER TABLE polls ADD COLUMN headcount INTEGER");
+  // 参加する人の名前（JSON の配列。幹事にだけ見せ、「まだの人」を出すため。なければ null）（B-074）
+  if (!cols.has("members")) db.exec("ALTER TABLE polls ADD COLUMN members TEXT");
   db.exec(`CREATE TABLE IF NOT EXISTS availability (
     poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
     voter      TEXT NOT NULL,

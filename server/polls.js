@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { HttpError } from "./http-utils.js";
 import { SHOP_ID } from "./sources/hotpepper.js";
+import { MAX_MEMBERS, MAX_MEMBER_NAME, matchMembers, normalizeName } from "../public/poll-members.js";
 
 export const POLL_TTL_DAYS = 30;
 export const MAX_SHOPS = 6;
@@ -54,6 +55,25 @@ export function cleanHeadcount(input) {
   return input;
 }
 
+// 参加する人の名前（B-074）：文字列の配列。50人まで・1人20文字まで。重複（表記ゆれ込み）と空は除く。
+// 空・null なら名簿なし（null）
+export function cleanMembers(input) {
+  if (input == null) return null;
+  if (!Array.isArray(input) || input.length > MAX_MEMBERS || input.some((n) => typeof n !== "string")) {
+    throw new HttpError(400, `参加する人の名前は${MAX_MEMBERS}人まで、文字で指定してください`);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const raw of input) {
+    const name = cleanText(raw, MAX_MEMBER_NAME);
+    const key = normalizeName(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out.length ? out : null;
+}
+
 // 制御文字を除いて前後の空白を取り、長さを制限する
 export function cleanText(v, max) {
   if (typeof v !== "string") return "";
@@ -87,11 +107,12 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
 
   const stmt = {
     insert: db.prepare("INSERT INTO polls (id, title, shop_ids, created_at, owner, dates, deadline, headcount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"),
-    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline, headcount FROM polls WHERE id = ? AND created_at >= ?"),
+    get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline, headcount, members FROM polls WHERE id = ? AND created_at >= ?"),
     decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
     decideDate: db.prepare("UPDATE polls SET decided_date = ? WHERE id = ?"),
     setDeadline: db.prepare("UPDATE polls SET deadline = ? WHERE id = ?"),
     setHeadcount: db.prepare("UPDATE polls SET headcount = ? WHERE id = ?"),
+    setMembers: db.prepare("UPDATE polls SET members = ? WHERE id = ?"),
     // お店に投票した人と日程に答えた人を合わせた人数（同じ人は1人と数える）
     countRespondents: db.prepare("SELECT COUNT(*) AS n FROM (SELECT voter FROM votes WHERE poll_id = ? UNION SELECT voter FROM availability WHERE poll_id = ?)"),
     answers: db.prepare("SELECT voter, name, answers FROM availability WHERE poll_id = ? ORDER BY updated_at"),
@@ -118,6 +139,15 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
   // 投票の順番（updated_at）が同じミリ秒で並ばないよう、前回より必ず大きい値にする
   let lastStamp = 0;
   const stamp = () => (lastStamp = Math.max(clock(), lastStamp + 1));
+
+  // 名簿と、お店か日程に答えた人の名前を照らす（ひとことだけの人は答えに数えない。respondents と同じ）
+  function memberStatus(row, votes, schedule) {
+    const members = row.members ? JSON.parse(row.members) : null;
+    if (!members?.length) return { members: null, pending: null, unlisted: null };
+    const names = [...votes.map((v) => v.name), ...schedule.flatMap((d) => [...d.yes, ...d.maybe, ...d.no])];
+    const { pending, extra } = matchMembers(members, names);
+    return { members, pending, unlisted: extra };
+  }
 
   function find(id) {
     if (typeof id !== "string" || !POLL_ID.test(id)) return null;
@@ -158,6 +188,8 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const ids = JSON.parse(row.shop_ids);
       const top = Math.max(0, ...ids.map((i) => tally[i] ?? 0));
       const leadingShops = top > 0 ? ids.filter((i) => tally[i] === top) : [];
+      const isOwner = Boolean(me && row.owner && me === row.owner);
+      const sched = schedule(row, me);
       return {
         id: row.id,
         title: row.title,
@@ -172,11 +204,13 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         tally,
         voters: votes.map((v) => ({ name: v.name, shopId: v.shop_id, me: v.voter === me })),
         myVote: votes.find((v) => v.voter === me)?.shop_id ?? null,
-        isOwner: Boolean(me && row.owner && me === row.owner),
+        isOwner,
         decided: row.decided_shop ?? null,
         leadingShops,
         comments: stmt.comments.all(row.id).map((c) => ({ name: c.name, text: c.text, me: c.voter === me })),
-        ...schedule(row, me),
+        ...sched,
+        // 参加する人の名前と、まだ答えていない人（B-074）。名簿は幹事が入れたものなので、幹事にだけ返す
+        ...(isOwner ? memberStatus(row, votes, sched.schedule) : {}),
       };
     },
 
@@ -227,6 +261,19 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       if (row.decided_shop && (!dates.length || row.decided_date)) throw new HttpError(409, "決定済みです");
       if (!input || !Object.hasOwn(input, "headcount")) throw new HttpError(400, "headcount を指定してください");
       stmt.setHeadcount.run(cleanHeadcount(input.headcount), row.id);
+    },
+
+    // 幹事が参加する人の名前を入れる・変える・なくす（null・空）（B-074）。店も日程も決まったあとは変えられない
+    setMembers(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const me = requireVoter(input?.voter);
+      if (!row.owner || me !== row.owner) throw new HttpError(403, "参加する人を変えられるのは投票を作った人だけです");
+      const dates = JSON.parse(row.dates ?? "[]");
+      if (row.decided_shop && (!dates.length || row.decided_date)) throw new HttpError(409, "決定済みです");
+      if (!input || !Object.hasOwn(input, "members")) throw new HttpError(400, "members を指定してください");
+      const members = cleanMembers(input.members);
+      stmt.setMembers.run(members ? JSON.stringify(members) : null, row.id);
     },
 
     // 日程の都合（○△×）を答える。日程が決まったら締め切る

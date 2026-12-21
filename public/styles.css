@@ -469,6 +469,10 @@ a.route { color: var(--open); }
 .poll-plan .plan-deadline .chip { min-height: 44px; }
 .poll-plan .plan-deadline-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; }
 .poll-plan .plan-deadline-edit select { font: inherit; font-size: max(16px, 1rem); min-height: 44px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
+.poll-plan .plan-members p { margin: 0; flex-basis: 100%; }
+.poll-plan .plan-pending { font-weight: 700; }
+.poll-plan .plan-members-edit { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; }
+.poll-plan .plan-members-edit textarea { font: inherit; font-size: max(16px, 1rem); width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); }
 .poll-plan .plan-remind { margin: 0 0 8px; color: var(--accent); font-weight: 700; }
 /* しめきりを過ぎたら、決めどきだと分かるよう朱の枠にする（B-048） */
 .poll-plan.due { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }

@@ -320,6 +320,14 @@ export function createApp({
       polls.setHeadcount(hc[1], input);
       return polls.get(hc[1], input.voter);
     }
+    const mb = p.match(/^\/api\/polls\/([^/]+)\/members$/);
+    if (mb) {
+      allow("PUT");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      polls.setMembers(mb[1], input);
+      return polls.get(mb[1], input.voter);
+    }
     const d = p.match(/^\/api\/polls\/([^/]+)\/decision$/);
     if (d) {
       allow("PUT");
