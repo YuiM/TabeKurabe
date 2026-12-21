@@ -1,5 +1,6 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
 import { createAnswerSender } from "./poll-answers.js";
+import { parseMembers } from "./poll-members.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +17,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v44";
+const APP_VERSION = "tabekurabe-v45";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -755,8 +756,11 @@ function answeredText(poll) {
   if (!poll.headcount) return detail ? `${detail}が回答` : `${poll.voters.length}人が投票`;
   return `${poll.headcount}人中${poll.respondents ?? 0}人が回答${detail ? `（${detail}）` : ""}`;
 }
-// まだ答えていない人数（参加する人数を決めていなければ null。予定より多く答えても 0）
-const remaining = (poll) => (poll?.headcount ? Math.max(0, poll.headcount - (poll.respondents ?? 0)) : null);
+// まだ答えていない人数（参加する人数を決めていなければ、名前を入れた人のうちまだの人数。どちらもなければ null。予定より多く答えても 0）
+const remaining = (poll) => (poll?.headcount ? Math.max(0, poll.headcount - (poll.respondents ?? 0))
+  : poll?.members?.length ? (poll.pending?.length ?? 0) : null);
+// 催促の文で呼ぶときの名前（「さん」などが付いていなければ「さん」を付ける）（B-074）
+const withSan = (n) => (/(さん|くん|君|ちゃん|様|さま|氏)$/u.test(n) ? n : `${n}さん`);
 const headcountOptions = () => [el("option", { value: "", textContent: "決めない" }),
   ...Array.from({ length: 49 }, (_, i) => el("option", { value: String(i + 2), textContent: `${i + 2}人` }))];
 
@@ -811,12 +815,14 @@ function progressMessage(poll, standing) {
   const left = remaining(poll);
   const answered = answeredText(poll) + (left ? `・あと${left}人` : "");
   const days = poll.deadline && !poll.pastDeadline ? daysUntil(poll.deadline) : null;
+  // 名前を入れていれば、まだの人を名前で呼ぶ（B-074）
+  const who = poll.pending?.length ? `まだの人：${poll.pending.map(withSan).join("・")}` : null;
   const ask = !poll.deadline ? "まだの人は、ここから答えてください"
     : poll.pastDeadline ? "しめきりを過ぎました。まだの人は、すぐに答えてください"
     : days <= 1 ? `しめきりは${days <= 0 ? "今日" : "明日"}（${fmtDay(poll.deadline)}）です。まだの人は、ここから答えてください`
     : `まだの人は、${fmtDay(poll.deadline)}までに ここから答えてください`;
   return [`【${poll.title}】途中経過（${answered}）`, `お店：${standing.shop.text}`, standing.date && `日程：${standing.date.text}`,
-    ask, location.href].filter(Boolean).join("\n");
+    who, ask, location.href].filter(Boolean).join("\n");
 }
 
 function renderPollPlan(poll) {
@@ -824,7 +830,7 @@ function renderPollPlan(poll) {
   const open = poll && !poll.decided || (poll?.dates?.length && !poll.decidedDate);
   const anyAnswer = poll && (poll.voters.length || poll.answerers);
   // しめきりを決めていれば、まだ誰も答えていなくても出す（しめきりを変える・前日に催促するため。B-054）
-  box.hidden = !(poll?.isOwner && open && (anyAnswer || poll.deadline || poll.headcount));
+  box.hidden = !(poll?.isOwner && open && (anyAnswer || poll.deadline || poll.headcount || poll.members?.length));
   if (box.hidden) return;
   const standing = pollStanding(poll);
   const parts = [standing.shop, standing.date].filter(Boolean);
@@ -850,7 +856,8 @@ function renderPollPlan(poll) {
       el("progress", { max: poll.headcount, value: Math.min(poll.respondents ?? 0, poll.headcount), ariaLabel: "回答した人の割合" })),
     deadlineEditor(poll, due),
     headcountEditor(poll),
-    soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${rest ? `${rest}人` : "人"}に「${sendLabel}」で知らせましょう` }),
+    membersEditor(poll),
+    soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${poll.pending?.length ? `${poll.pending.length}人（${poll.pending.join("・")}）` : rest ? `${rest}人` : "人"}に「${sendLabel}」で知らせましょう` }),
     due && !anyAnswer && el("p", { className: "hint", textContent: "「しめきりを延ばす」で日を決め直し、もう一度みんなに送りましょう" }),
     anyAnswer && el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
     el("div", { className: "plan-actions" }, ...[
@@ -900,6 +907,46 @@ function headcountEditor(poll) {
   }
   show();
   return wrap;
+}
+
+// 幹事が、参加する人の名前を入れる（任意）。答えた名前と照らして「まだ：たなか・すずき」を出す（B-074）。
+// 名前は幹事の画面にだけ出る（サーバーも幹事にだけ返す）。催促の LINE の文には、幹事が送るときだけ入る
+function membersEditor(poll) {
+  const wrap = el("div", { className: "plan-deadline plan-members" });
+  const members = poll.members ?? [];
+  const show = () => wrap.replaceChildren(...[
+    members.length
+      ? el("p", { className: poll.pending?.length ? "plan-pending" : "hint", textContent: poll.pending?.length
+        ? `まだ答えていない人：${poll.pending.join("・")}（${poll.pending.length}人）` : `名前を入れた${members.length}人が全員答えました` })
+      : el("span", { className: "hint", textContent: "名前を入れると、まだ答えていない人が分かります" }),
+    poll.unlisted?.length && el("p", { className: "hint", textContent: `名前にない回答：${poll.unlisted.join("・")}（呼び名がちがうときは、名前を直してください）` }),
+    el("button", { type: "button", className: "chip", textContent: members.length ? "名前を直す" : "参加する人の名前を入れる", onclick: edit }),
+  ].filter(Boolean));
+  function edit() {
+    // はじめは、もう答えた人の名前を入れておく（足りない人を足すだけにする）
+    const answered = [...new Set([...poll.voters.map((v) => v.name), ...(poll.schedule ?? []).flatMap((d) => [...d.yes, ...d.maybe, ...d.no])])];
+    const area = el("textarea", { rows: 3, ariaLabel: "参加する人の名前", placeholder: "さとう たなか すずき",
+      value: (members.length ? members : answered).join("\n") });
+    wrap.replaceChildren(el("label", { className: "plan-members-edit" },
+      el("span", { textContent: "参加する人の名前（空白か改行で区切る・あなたにだけ見えます）" }), area),
+    el("button", { type: "button", className: "chip decide", textContent: "保存", onclick: () => saveMembers(poll, parseMembers(area.value)) }),
+    el("button", { type: "button", className: "chip", textContent: "やめる", onclick: show }));
+    area.focus();
+  }
+  show();
+  return wrap;
+}
+
+async function saveMembers(poll, members) {
+  const next = members.length ? members : null;
+  if (JSON.stringify(next) === JSON.stringify(poll.members ?? null)) return renderPollPlan(poll);
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/members`, { method: "PUT", body: { voter: voterToken, members: next } });
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    toast(next ? `${next.length}人の名前を入れました` : "名前をなくしました");
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function saveHeadcount(poll, headcount) {

@@ -87,7 +87,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
         - { name: X-Voter-Token, in: header, schema: { type: string }, example: 0123456789abcdef0123456789abcdef }
       responses:
-        "200": { description: 集計（tally・voters・leadingShops＝いちばん票の多い店の ID。同点は複数、票がなければ空・schedule・deadline＝回答のしめきり（なければ null）・pastDeadline・headcount＝参加する人数（なければ null）・respondents＝お店か日程に答えた人数（同じ人は1人） など） }
+        "200": { description: 集計（tally・voters・leadingShops＝いちばん票の多い店の ID。同点は複数、票がなければ空・schedule・deadline＝回答のしめきり（なければ null）・pastDeadline・headcount＝参加する人数（なければ null）・respondents＝お店か日程に答えた人数（同じ人は1人）・幹事にだけ members＝参加する人の名前・pending＝まだ答えていない人・unlisted＝名前にない回答（名前がなければ null） など） }
         "404": { description: 見つからない・期限切れ }
   /api/polls/{id}/decision:
     put:
@@ -150,6 +150,32 @@ paths:
       responses:
         "200": { description: 変更後の投票 }
         "400": { description: 入力エラー・範囲外の人数 }
+        "403": { description: 作った人ではない }
+        "409": { description: 決定済み }
+  /api/polls/{id}/members:
+    put:
+      summary: 幹事（投票を作った人）が参加する人の名前を入れる（B-074）。答えた名前と照らして、まだ答えていない人（pending）を幹事にだけ返す。null・空の配列なら名前をなくす。店も日程も決まったあとは不可
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: POLL_ID }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [voter, members]
+              properties:
+                # スキャンでは幹事のトークンで成功させ、検査を深くする（名前を変えても投票は締め切られない）
+                voter: { type: string, example: 0123456789abcdef0123456789abcdef }
+                members:
+                  type: array
+                  nullable: true
+                  maxItems: 50
+                  description: 参加する人の名前（1人20文字まで。表記ゆれの重複は1人にまとめる）
+                  items: { type: string, maxLength: 20, example: さとう }
+      responses:
+        "200": { description: 変更後の投票（幹事には members・pending＝まだ答えていない人・unlisted＝名前にない回答 が付く） }
+        "400": { description: 入力エラー }
         "403": { description: 作った人ではない }
         "409": { description: 決定済み }
   /api/polls/{id}/shops:
