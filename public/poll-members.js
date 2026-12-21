@@ -6,12 +6,15 @@
 export const MAX_MEMBERS = 50;
 export const MAX_MEMBER_NAME = 20;
 
-// 入力欄の文字を名前の配列にする。区切りは改行・空白・読点・カンマ。重複と空は除く
+// 入力欄の文字を名前の配列にする。重複と空は除く。
+// 改行があれば1行に1人（「佐藤 太郎」のように空白を含む名前を2人に割らないため。行の中は読点・カンマだけで区切る）。
+// 1行だけなら空白・読点・カンマ・中黒で区切る（「さとう たなか すずき」）
 export function parseMembers(text) {
   if (typeof text !== "string") return [];
   const seen = new Set();
   const out = [];
-  for (const raw of text.split(/[\s,、，・]+/u)) {
+  const sep = /\n/u.test(text) ? /[\r\n,、，]+/u : /[\s,、，・]+/u;
+  for (const raw of text.split(sep)) {
     const name = raw.trim().slice(0, MAX_MEMBER_NAME);
     const key = normalizeName(name);
     if (!key || seen.has(key)) continue;

@@ -17,7 +17,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v45";
+const APP_VERSION = "tabekurabe-v46";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -759,6 +759,8 @@ function answeredText(poll) {
 // まだ答えていない人数（参加する人数を決めていなければ、名前を入れた人のうちまだの人数。どちらもなければ null。予定より多く答えても 0）
 const remaining = (poll) => (poll?.headcount ? Math.max(0, poll.headcount - (poll.respondents ?? 0))
   : poll?.members?.length ? (poll.pending?.length ?? 0) : null);
+// 参加する人数より名前が少ない（名前が一部だけ）か。「あと5人」と「まだの2人」が食い違って見えないように言い分ける
+const partialMembers = (poll) => Boolean(poll?.headcount && poll.members?.length && poll.members.length < poll.headcount);
 // 催促の文で呼ぶときの名前（「さん」などが付いていなければ「さん」を付ける）（B-074）
 const withSan = (n) => (/(さん|くん|君|ちゃん|様|さま|氏)$/u.test(n) ? n : `${n}さん`);
 const headcountOptions = () => [el("option", { value: "", textContent: "決めない" }),
@@ -815,8 +817,8 @@ function progressMessage(poll, standing) {
   const left = remaining(poll);
   const answered = answeredText(poll) + (left ? `・あと${left}人` : "");
   const days = poll.deadline && !poll.pastDeadline ? daysUntil(poll.deadline) : null;
-  // 名前を入れていれば、まだの人を名前で呼ぶ（B-074）
-  const who = poll.pending?.length ? `まだの人：${poll.pending.map(withSan).join("・")}` : null;
+  // 名前を入れていれば、まだの人を名前で呼ぶ（B-074）。名前が人数より少なければ、分かっている人だけだと添える
+  const who = poll.pending?.length ? `まだの人${partialMembers(poll) ? "（名前が分かっている人）" : ""}：${poll.pending.map(withSan).join("・")}` : null;
   const ask = !poll.deadline ? "まだの人は、ここから答えてください"
     : poll.pastDeadline ? "しめきりを過ぎました。まだの人は、すぐに答えてください"
     : days <= 1 ? `しめきりは${days <= 0 ? "今日" : "明日"}（${fmtDay(poll.deadline)}）です。まだの人は、ここから答えてください`
@@ -857,7 +859,7 @@ function renderPollPlan(poll) {
     deadlineEditor(poll, due),
     headcountEditor(poll),
     membersEditor(poll),
-    soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${poll.pending?.length ? `${poll.pending.length}人（${poll.pending.join("・")}）` : rest ? `${rest}人` : "人"}に「${sendLabel}」で知らせましょう` }),
+    soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${poll.pending?.length && !partialMembers(poll) ? `${poll.pending.length}人（${poll.pending.join("・")}）` : rest ? `${rest}人${poll.pending?.length ? `（${poll.pending.join("・")}など）` : ""}` : "人"}に「${sendLabel}」で知らせましょう` }),
     due && !anyAnswer && el("p", { className: "hint", textContent: "「しめきりを延ばす」で日を決め直し、もう一度みんなに送りましょう" }),
     anyAnswer && el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
     el("div", { className: "plan-actions" }, ...[
@@ -917,7 +919,8 @@ function membersEditor(poll) {
   const show = () => wrap.replaceChildren(...[
     members.length
       ? el("p", { className: poll.pending?.length ? "plan-pending" : "hint", textContent: poll.pending?.length
-        ? `まだ答えていない人：${poll.pending.join("・")}（${poll.pending.length}人）` : `名前を入れた${members.length}人が全員答えました` })
+        ? `${partialMembers(poll) ? `名前を入れた${members.length}人のうち、まだ` : "まだ答えていない人"}：${poll.pending.join("・")}（${poll.pending.length}人）`
+        : `名前を入れた${members.length}人が全員答えました` })
       : el("span", { className: "hint", textContent: "名前を入れると、まだ答えていない人が分かります" }),
     poll.unlisted?.length && el("p", { className: "hint", textContent: `名前にない回答：${poll.unlisted.join("・")}（呼び名がちがうときは、名前を直してください）` }),
     el("button", { type: "button", className: "chip", textContent: members.length ? "名前を直す" : "参加する人の名前を入れる", onclick: edit }),
@@ -928,7 +931,7 @@ function membersEditor(poll) {
     const area = el("textarea", { rows: 3, ariaLabel: "参加する人の名前", placeholder: "さとう たなか すずき",
       value: (members.length ? members : answered).join("\n") });
     wrap.replaceChildren(el("label", { className: "plan-members-edit" },
-      el("span", { textContent: "参加する人の名前（空白か改行で区切る・あなたにだけ見えます）" }), area),
+      el("span", { textContent: "参加する人の名前（1行に1人・あなたにだけ見えます）" }), area),
     el("button", { type: "button", className: "chip decide", textContent: "保存", onclick: () => saveMembers(poll, parseMembers(area.value)) }),
     el("button", { type: "button", className: "chip", textContent: "やめる", onclick: show }));
     area.focus();

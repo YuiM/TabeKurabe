@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { parseMembers, normalizeName, matchMembers } from "../public/poll-members.js";
 
 test("名前の入力：空白・改行・読点で区切り、表記ゆれの重複と空を除く（B-074）", () => {
-  assert.deepEqual(parseMembers("さとう たなか\nすずき、やまだ,  \n\nさとう"), ["さとう", "たなか", "すずき", "やまだ"]);
+  assert.deepEqual(parseMembers("さとう たなか すずき、やまだ,さとう"), ["さとう", "たなか", "すずき", "やまだ"], "1行なら空白でも区切る");
+  assert.deepEqual(parseMembers("佐藤 太郎\nTaro Yamada\r\nすずき、やまだ,  \n\n佐藤太郎"), ["佐藤 太郎", "Taro Yamada", "すずき", "やまだ"],
+    "改行があれば1行に1人（空白を含む名前を割らない）");
   assert.deepEqual(parseMembers("ｻﾄｳ　サトウさん さとう"), ["ｻﾄｳ"], "全角半角・カタカナとひらがな・敬称のゆれは同じ人");
   assert.deepEqual(parseMembers(""), []);
   assert.deepEqual(parseMembers(null), []);
