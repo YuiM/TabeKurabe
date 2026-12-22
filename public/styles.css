@@ -257,7 +257,7 @@ footer a { color: inherit; }
 .voter label { max-width: 100%; }
 .poll-info { color: var(--muted); font-size: .8rem; margin-right: auto; }
 .vote { font: inherit; min-height: 36px; font-size: .85rem; font-weight: 700; padding: 6px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--accent); background: transparent; color: var(--accent); }
-.vote .count { white-space: nowrap; } /* 「（0票）」の途中で折り返さない（B-061） */
+.vote .count, .decide .count { white-space: nowrap; } /* 「ここがいい」「（0票）」の途中や「決 / 定」で折り返さない（B-061・B-076） */
 .vote[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .compare td.lead { background: var(--accent-soft) !important; }
 .compare td.lead .vote::before { content: "👑 "; }
@@ -483,6 +483,15 @@ a.route { color: var(--open); }
 .poll-plan .plan-count p { margin: 0 0 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .poll-plan .plan-count progress { display: block; width: 100%; height: 8px; accent-color: var(--ai); }
 .poll-plan li.lead { color: var(--accent); font-weight: 700; }
+/* 同点の候補から1つ選ぶ欄（B-072）：1件ずつ押しやすい高さの札にし、選んだものを朱の枠にする */
+.poll-plan .plan-tie { margin: 0 0 10px; padding: 0; border: 0; min-width: 0; display: grid; gap: 6px; }
+.poll-plan .plan-tie legend { padding: 0; margin: 0 0 6px; font-size: .9rem; font-weight: 700; }
+.poll-plan .plan-tie label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 48px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: var(--r-sm); background: var(--card); overflow-wrap: anywhere; cursor: pointer; }
+.poll-plan .plan-tie label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.poll-plan .plan-tie input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.poll-plan .plan-tie .counts { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.poll-plan .plan-tie small { display: block; color: var(--muted); }
+.poll-plan ul:empty { display: none; }
 .poll-plan .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .poll-plan .plan-actions > * { min-height: 44px; white-space: normal; text-decoration: none; }
 .poll-plan .decide { background: var(--accent); color: var(--accent-ink); }

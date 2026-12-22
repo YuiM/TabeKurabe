@@ -8,7 +8,7 @@
 - Node 22.13 以上、**依存パッケージはゼロ**（node:sqlite・node:test・素の http サーバー）。npm パッケージを足さない
 - `server/`：`index.js`（起動）→ `app.js`（ルーティング・CSP・CSRF・回数制限）、`polls.js`（投票）、`areas.js`（地名 → エリア）、`merge.js`（同じ店をまとめる）、`sources/`（ホットペッパー・外部リンク）、`demo.js`（API キーなしのデモデータ）
 - `public/`：素の JS（`app.js`）・CSS・Service Worker（`sw.js`）。Leaflet は `public/vendor/` に版を固定して同梱
-- 画面の決まりごとのうち DOM に触らないもの（`poll-defaults.js`・`query-words.js`・`poll-answers.js`）は `public/` の別ファイルにして `test/` で単体テストする。ファイルを足したら `public/sw.js` の保存する一覧にも足す
+- 画面の決まりごとのうち DOM に触らないもの（`poll-defaults.js`・`query-words.js`・`poll-answers.js`・`poll-members.js`・`poll-standing.js`）は `public/` の別ファイルにして `test/` で単体テストする。ファイルを足したら `public/sw.js` の保存する一覧にも足す
 - `docs/openapi.yaml`：API 仕様（ZAP の能動スキャンにも使う）。`docs/security-testing.md`：検査と対策の一覧
 
 ## 守ること

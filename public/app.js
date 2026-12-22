@@ -1,6 +1,7 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
 import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
+import { pollStanding, canDecide, decisionFrom } from "./poll-standing.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +18,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v46";
+const APP_VERSION = "tabekurabe-v47";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -666,7 +667,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
       const n = poll.tally[s.id] ?? 0;
       const mine = poll.myVote === s.id;
       const btn = el("button", { type: "button", className: "vote", disabled: Boolean(poll.decided) },
-        ...(poll.decided ? [`${n}票`] : [mine ? "✓ 投票済み" : "ここがいい", el("span", { className: "count", textContent: `（${n}票）` })]));
+        ...(poll.decided ? [`${n}票`] : [el("span", { className: "count", textContent: mine ? "✓ 投票済み" : "ここがいい" }), el("span", { className: "count", textContent: `（${n}票）` })]));
       btn.setAttribute("aria-pressed", String(mine));
       btn.dataset.place = `vote:${s.id}`;
       btn.addEventListener("click", () => castVote(poll, s.id, shops));
@@ -679,7 +680,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
     shops.map((s) => el("td", { className: poll.decided === s.id ? "chosen" : "" },
       poll.decided === s.id
         ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideShop(poll, null, shops) })
-        : el("button", { type: "button", className: "decide", textContent: "この店に決定", onclick: () => decideShop(poll, s.id, shops) }))));
+        : el("button", { type: "button", className: "decide", onclick: () => decideShop(poll, s.id, shops) }, "この店に", el("span", { className: "count", textContent: "決定" })))));
   $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, decide, body, links));
   // 投票ページでは「共有」でこのページのリンクを送る。共有リンク（?ids=）を開いた人には出さない
   $("compare-share").hidden = shared && !poll;
@@ -791,25 +792,30 @@ function pollMessage(poll) {
 }
 
 // ---- 幹事の「いまの結果」：1位の店・いちばん都合がよい日をまとめて見せ、1回で決められるようにする（B-046） ----
-// 店と日程それぞれ { decided, lead（1つに決まる候補）, text }。同点・未回答なら lead は null
-function pollStanding(poll) {
-  const name = (id) => pollShops.find((s) => s.id === id)?.name ?? "このお店";
-  const leaders = poll.leadingShops ?? [];
-  const votes = leaders.length ? poll.tally[leaders[0]] : 0;
-  const shop = poll.decided
-    ? { decided: true, lead: null, text: `「${name(poll.decided)}」に決定` }
-    : leaders.length === 1 ? { lead: leaders[0], text: `「${name(leaders[0])}」が1位（${votes}票）` }
-    : leaders.length > 1 ? { lead: null, text: `${leaders.map((i) => `「${name(i)}」`).join("")}が同点（${votes}票）` }
-    : { lead: null, text: "まだ票がありません" };
-  if (!poll.dates?.length) return { shop, date: null };
-  const best = poll.schedule.filter((d) => d.best);
-  const counts = (d) => `○${d.yes.length} △${d.maybe.length} ×${d.no.length}`;
-  const date = poll.decidedDate
-    ? { decided: true, lead: null, text: `${fmtDate(poll.decidedDate)}に決定` }
-    : best.length === 1 ? { lead: best[0].date, text: `${fmtDate(best[0].date)}がいちばん都合がよい（${counts(best[0])}）` }
-    : best.length > 1 ? { lead: null, text: `${best.map((d) => fmtDate(d.date)).join("と")}が同じくらい（${counts(best[0])}）` }
-    : { lead: null, text: "まだ回答がありません" };
-  return { shop, date };
+// 決まりごと（1位・同点・目安）は poll-standing.js
+const shopNameOf = (id) => pollShops.find((s) => s.id === id)?.name ?? "このお店";
+const standingOf = (poll) => pollStanding(poll, { shopName: shopNameOf, fmtDate });
+
+// 同点のものから幹事が選んだ店・日程（B-072）。「更新」などで描き直しても残す。別の投票を開いたら忘れる
+let tiePicks = { pollId: null };
+function picksFor(poll) {
+  if (tiePicks.pollId !== poll.id) tiePicks = { pollId: poll.id };
+  return tiePicks;
+}
+
+// 同点の候補を、それぞれの数つきで並べて1つ選ぶ欄。日程は目安（×が少ない → ○が多い）の日を選んでおく
+function tieChooser(poll, kind, p) {
+  const picks = picksFor(poll);
+  const picked = p.tied.some((t) => t.value === picks[kind]) ? picks[kind] : p.suggest?.value ?? null;
+  return el("fieldset", { className: "plan-tie" },
+    el("legend", { textContent: kind === "shop" ? "お店が同点です。1つ選んでください" : "日程が同じくらいです。1つ選んでください" }),
+    p.tied.map((t) => {
+      const shop = kind === "shop" && pollShops.find((s) => s.id === t.value);
+      const hint = p.suggest?.value === t.value ? `目安：${p.suggest.reason}` : shop?.hotpepper?.budget;
+      return el("label", {}, el("input", { type: "radio", name: `tie-${kind}`, value: t.value, checked: t.value === picked, onchange: () => { picks[kind] = t.value; } }),
+        el("span", {}, el("strong", { textContent: t.label }), " ", el("span", { className: "counts", textContent: t.detail }),
+          hint && el("small", { textContent: hint })));
+    }));
 }
 
 // 途中経過の LINE の文面：まだの人に答えてもらうため、いまの結果とリンクを送る
@@ -834,10 +840,9 @@ function renderPollPlan(poll) {
   // しめきりを決めていれば、まだ誰も答えていなくても出す（しめきりを変える・前日に催促するため。B-054）
   box.hidden = !(poll?.isOwner && open && (anyAnswer || poll.deadline || poll.headcount || poll.members?.length));
   if (box.hidden) return;
-  const standing = pollStanding(poll);
-  const parts = [standing.shop, standing.date].filter(Boolean);
-  // まだ決まっていないものすべてに1位があるときだけ、まとめて決められる
-  const ready = parts.every((p) => p.decided || p.lead);
+  const standing = standingOf(poll);
+  // まだ決まっていないものすべてに1位か同点の候補があるときだけ、まとめて決められる（同点は下の欄で1つ選ぶ。B-072）
+  const ready = canDecide(standing);
   const line = (label, p) => el("li", { className: p.decided ? "done" : p.lead ? "lead" : "" }, el("strong", { textContent: label }), el("span", { textContent: p.text }));
   // しめきりを過ぎたら、決めどきだと分かるように見出しと枠を変える（B-048）
   const due = Boolean(poll.pastDeadline);
@@ -850,25 +855,30 @@ function renderPollPlan(poll) {
   const rest = remaining(poll);
   const allIn = rest === 0;
   box.classList.toggle("due", due || allIn);
+  // 決めどき（全員が答えた・しめきりを過ぎた）は、しめきり・人数・名前の欄より先に結果と「この内容で決める」を見せる（B-072）
+  const decideFirst = Boolean(anyAnswer && (due || allIn));
+  const editors = [deadlineEditor(poll, due), headcountEditor(poll), membersEditor(poll)];
+  const rows = [["お店", "shop", standing.shop], ["日程", "date", standing.date]].filter(([, , p]) => p);
+  const choose = (p) => ready && p.tied;
   box.replaceChildren(...[
     el("h3", { textContent: allIn ? "全員が答えました。いまの結果で決めましょう"
       : due ? (anyAnswer ? "しめきりを過ぎました。いまの結果で決めましょう" : "しめきりを過ぎました。まだ回答がありません") : "いまの結果" }),
     poll.headcount && el("div", { className: "plan-count" },
       el("p", { textContent: allIn ? `${poll.headcount}人中${poll.respondents}人が回答しました` : `${poll.headcount}人中${poll.respondents ?? 0}人が回答・あと${rest}人` }),
       el("progress", { max: poll.headcount, value: Math.min(poll.respondents ?? 0, poll.headcount), ariaLabel: "回答した人の割合" })),
-    deadlineEditor(poll, due),
-    headcountEditor(poll),
-    membersEditor(poll),
+    ...(decideFirst ? [] : editors),
     soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${poll.pending?.length && !partialMembers(poll) ? `${poll.pending.length}人（${poll.pending.join("・")}）` : rest ? `${rest}人${poll.pending?.length ? `（${poll.pending.join("・")}など）` : ""}` : "人"}に「${sendLabel}」で知らせましょう` }),
     due && !anyAnswer && el("p", { className: "hint", textContent: "「しめきりを延ばす」で日を決め直し、もう一度みんなに送りましょう" }),
-    anyAnswer && el("ul", {}, line("お店", standing.shop), standing.date && line("日程", standing.date)),
+    anyAnswer && el("ul", {}, ...rows.filter(([, , p]) => !choose(p)).map(([label, , p]) => line(label, p))),
+    ...(anyAnswer ? rows.filter(([, , p]) => choose(p)).map(([, kind, p]) => tieChooser(poll, kind, p)) : []),
     el("div", { className: "plan-actions" }, ...[
       anyAnswer && ready && el("button", { type: "button", className: "decide", textContent: "この内容で決める", onclick: () => decideAll(poll, standing) }),
       // まだ誰も答えていなくて、しめきりも近くなければ、上の「LINEで送る」と並べない（まだ1回も送っていないのに「もう一度」になるため。B-057）
       (anyAnswer || soon || due) && el("a", { className: soon || (due && !anyAnswer) ? "chip line" : "chip", target: "_blank", rel: "noopener noreferrer", textContent: sendLabel,
         href: `https://line.me/R/share?text=${encodeURIComponent(anyAnswer ? progressMessage(poll, standing) : pollMessage(poll))}` }),
     ].filter(Boolean)),
-    anyAnswer && !ready && el("p", { className: "hint", textContent: "同点や未回答のものは、下の「この店に決定」「この日に決定」で選んでください" }),
+    anyAnswer && !ready && el("p", { className: "hint", textContent: "まだ票や回答がないものは、下の「この店に決定」「この日に決定」で選べます" }),
+    ...(decideFirst ? editors : []),
   ].filter(Boolean));
 }
 
@@ -974,11 +984,15 @@ async function saveDeadline(poll, deadline) {
   }
 }
 
-// 1位の店と、いちばん都合がよい日を1回で決める（確認も1回）
+// 1位の店と、いちばん都合がよい日を1回で決める（確認も1回）。同点のものは選ばれている候補にする（B-072）
 async function decideAll(poll, standing) {
-  const body = { voter: voterToken };
-  if (standing.shop.lead) body.shopId = standing.shop.lead;
-  if (standing.date?.lead) body.date = standing.date.lead;
+  const { body: choice, missing } = decisionFrom(standing, Object.fromEntries(["shop", "date"].map((kind) =>
+    [kind, $("poll-plan").querySelector(`input[name="tie-${kind}"]:checked`)?.value])));
+  if (missing.length) {
+    $("poll-plan").querySelector(`input[name="tie-${missing[0]}"]`)?.focus();
+    return toast(`${missing.map((k) => (k === "shop" ? "お店" : "日程")).join("と")}を1つ選んでください`);
+  }
+  const body = { voter: voterToken, ...choice };
   const what = [body.date && fmtDate(body.date), body.shopId && `「${pollShops.find((s) => s.id === body.shopId)?.name ?? "このお店"}」`].filter(Boolean).join("・");
   if (!window.confirm(`${what}に決定しますか？（決定すると投票・回答は締め切られます）`)) return;
   try {
