@@ -18,7 +18,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v47";
+const APP_VERSION = "tabekurabe-v48";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -877,7 +877,7 @@ function renderPollPlan(poll) {
       (anyAnswer || soon || due) && el("a", { className: soon || (due && !anyAnswer) ? "chip line" : "chip", target: "_blank", rel: "noopener noreferrer", textContent: sendLabel,
         href: `https://line.me/R/share?text=${encodeURIComponent(anyAnswer ? progressMessage(poll, standing) : pollMessage(poll))}` }),
     ].filter(Boolean)),
-    anyAnswer && !ready && el("p", { className: "hint", textContent: "まだ票や回答がないものは、下の「この店に決定」「この日に決定」で選べます" }),
+    anyAnswer && !ready && el("p", { className: "hint", textContent: "まとめて決められないものは、下の「この店に決定」「この日に決定」で選べます" }),
     ...(decideFirst ? editors : []),
   ].filter(Boolean));
 }
