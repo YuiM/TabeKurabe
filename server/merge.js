@@ -25,11 +25,12 @@ export function isSameShop(a, b) {
   return nameMatch && distanceMeters(a, b) <= 150;
 }
 
-// 各ソースの結果を1店舗1件にまとめる
+// 各ソースの結果を1店舗1件にまとめる。まとめるのは違うソースどうしだけ。
+// 同じソースの店は ID が違えば別の店（「もつ鍋 花」と、同じ建物の「もつ鍋 花 別館」を1つにすると、投票の列が消える。B-091）
 export function mergeResults(lists, origin = null) {
   const merged = [];
   for (const entry of lists.flat()) {
-    const hit = merged.find((m) => isSameShop(m, entry));
+    const hit = merged.find((m) => !m.sources.includes(entry.source) && isSameShop(m, entry));
     if (hit) {
       hit.sources.push(entry.source);
       hit[entry.source] = entry[entry.source];

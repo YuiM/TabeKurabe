@@ -172,6 +172,19 @@
     <div id="decided" class="decided" role="status" hidden></div>
     <section id="schedule" class="schedule" aria-label="日程調整" hidden></section>
     <div id="add-shops" class="add-shops" hidden></div>
+    <section id="suggest" class="suggest" aria-label="おすすめのお店を足す" hidden>
+      <button type="button" id="suggest-open" class="chip" aria-expanded="false" aria-controls="suggest-panel">＋ おすすめのお店を足す</button>
+      <div id="suggest-panel" hidden>
+        <form id="suggest-form" class="suggest-form">
+          <label for="suggest-word">お店の名前か、食べたいもの</label>
+          <input id="suggest-word" maxlength="40" placeholder="例：もつ鍋" autocomplete="off" enterkeyhint="search">
+          <button type="submit" class="chip decide">探す</button>
+          <button type="button" id="suggest-cancel" class="chip">やめる</button>
+        </form>
+        <p id="suggest-note" class="hint" role="status"></p>
+        <ul id="suggest-list" class="suggest-list"></ul>
+      </div>
+    </section>
     <div class="compare-scroll"><table id="compare-table"></table></div>
     <section id="comments" class="comments" aria-labelledby="comments-title" hidden>
       <h3 id="comments-title">ひとこと</h3>

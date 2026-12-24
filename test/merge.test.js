@@ -35,6 +35,15 @@ test("マージ：ホットペッパーと Google の同じ店を1件にまと�
   assert.equal(sortResults(out, "sources")[0].id, "J1");
 });
 
+test("マージ：同じソースの店は、名前が似ていて同じ建物でもまとめない（投票の列が消えないように。B-091）", () => {
+  const hp = (id, name) => ({ source: "hotpepper", id, name, address: "", lat: 33.59, lng: 130.4, hotpepper: {} });
+  const a = hp("J1", "もつ鍋 花"), b = hp("J2", "もつ鍋 花 別館");
+  for (const list of [[a, b], [b, a]]) {
+    const out = mergeResults([list]);
+    assert.deepEqual(out.map((s) => [s.id, s.name]), list.map((s) => [s.id, s.name]));
+  }
+});
+
 test("ホットペッパーの range 変換", () => {
   assert.equal(rangeCode(300), "1");
   assert.equal(rangeCode(1000), "3");
