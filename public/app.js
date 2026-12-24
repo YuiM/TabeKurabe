@@ -1,7 +1,8 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
 import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
-import { pollStanding, canDecide, decisionFrom } from "./poll-standing.js";
+import { pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "./poll-standing.js";
+import { canSuggest, suggestCenter, suggestParams, suggestList } from "./poll-suggest.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +19,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v48";
+const APP_VERSION = "tabekurabe-v49";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -637,6 +638,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
     shops.map((s) => el("th", { scope: "col" },
       s.photo && el("img", { src: s.photo, alt: "", loading: "lazy" }),
       el("span", { className: "shop-name", textContent: s.name }),
+      poll && suggestedBy(poll, s),
       shared ? null : el("button", { type: "button", className: "remove", textContent: "外す", onclick: () => {
         shortlist.delete(s.key);
         saveShortlist();
@@ -670,7 +672,7 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
         ...(poll.decided ? [`${n}票`] : [el("span", { className: "count", textContent: mine ? "✓ 投票済み" : "ここがいい" }), el("span", { className: "count", textContent: `（${n}票）` })]));
       btn.setAttribute("aria-pressed", String(mine));
       btn.dataset.place = `vote:${s.id}`;
-      btn.addEventListener("click", () => castVote(poll, s.id, shops));
+      btn.addEventListener("click", () => castVote(poll, s.id));
       const names = poll.voters.filter((v) => v.shopId === s.id).map((v) => v.name).join("、");
       const cls = poll.decided ? (poll.decided === s.id ? "chosen" : "") : n && n === leader ? "lead" : "";
       return el("td", { className: cls }, btn, names && el("small", { className: "voters", textContent: names }));
@@ -679,8 +681,8 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
   const decide = poll?.isOwner && el("tr", { className: "decide-row" }, el("th", { scope: "row", textContent: "幹事" }),
     shops.map((s) => el("td", { className: poll.decided === s.id ? "chosen" : "" },
       poll.decided === s.id
-        ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideShop(poll, null, shops) })
-        : el("button", { type: "button", className: "decide", onclick: () => decideShop(poll, s.id, shops) }, "この店に", el("span", { className: "count", textContent: "決定" })))));
+        ? el("button", { type: "button", className: "chip", textContent: "決定を取り消す", onclick: () => decideShop(poll, null) })
+        : el("button", { type: "button", className: "decide", onclick: () => decideShop(poll, s.id) }, "この店に", el("span", { className: "count", textContent: "決定" })))));
   $("compare-table").replaceChildren(el("thead", {}, head), el("tbody", {}, votes, decide, body, links));
   // 投票ページでは「共有」でこのページのリンクを送る。共有リンク（?ids=）を開いた人には出さない
   $("compare-share").hidden = shared && !poll;
@@ -806,7 +808,7 @@ function picksFor(poll) {
 // 同点の候補を、それぞれの数つきで並べて1つ選ぶ欄。日程は目安（×が少ない → ○が多い）の日を選んでおく
 function tieChooser(poll, kind, p) {
   const picks = picksFor(poll);
-  const picked = p.tied.some((t) => t.value === picks[kind]) ? picks[kind] : p.suggest?.value ?? null;
+  const picked = tiePick(p, picks[kind]);
   return el("fieldset", { className: "plan-tie" },
     el("legend", { textContent: kind === "shop" ? "お店が同点です。1つ選んでください" : "日程が同じくらいです。1つ選んでください" }),
     p.tied.map((t) => {
@@ -829,7 +831,9 @@ function progressMessage(poll, standing) {
     : poll.pastDeadline ? "しめきりを過ぎました。まだの人は、すぐに答えてください"
     : days <= 1 ? `しめきりは${days <= 0 ? "今日" : "明日"}（${fmtDay(poll.deadline)}）です。まだの人は、ここから答えてください`
     : `まだの人は、${fmtDay(poll.deadline)}までに ここから答えてください`;
-  return [`【${poll.title}】途中経過（${answered}）`, `お店：${standing.shop.text}`, standing.date && `日程：${standing.date.text}`,
+  // 途中で足されたお店は、もう投票した人が気づかないので知らせる（B-073）
+  const added = (poll.suggestions ?? []).map((s) => `「${shopNameOf(s.shopId)}」（${withSan(s.name)}のおすすめ）`).join("");
+  return [`【${poll.title}】途中経過（${answered}）`, added && `足されたお店：${added}`, `お店：${standing.shop.text}`, standing.date && `日程：${standing.date.text}`,
     who, ask, location.href].filter(Boolean).join("\n");
 }
 
@@ -855,8 +859,7 @@ function renderPollPlan(poll) {
   const rest = remaining(poll);
   const allIn = rest === 0;
   box.classList.toggle("due", due || allIn);
-  // 決めどき（全員が答えた・しめきりを過ぎた）は、しめきり・人数・名前の欄より先に結果と「この内容で決める」を見せる（B-072）
-  const decideFirst = Boolean(anyAnswer && (due || allIn));
+  const resultFirst = decideFirst({ anyAnswer, due, allIn });
   const editors = [deadlineEditor(poll, due), headcountEditor(poll), membersEditor(poll)];
   const rows = [["お店", "shop", standing.shop], ["日程", "date", standing.date]].filter(([, , p]) => p);
   const choose = (p) => ready && p.tied;
@@ -866,7 +869,7 @@ function renderPollPlan(poll) {
     poll.headcount && el("div", { className: "plan-count" },
       el("p", { textContent: allIn ? `${poll.headcount}人中${poll.respondents}人が回答しました` : `${poll.headcount}人中${poll.respondents ?? 0}人が回答・あと${rest}人` }),
       el("progress", { max: poll.headcount, value: Math.min(poll.respondents ?? 0, poll.headcount), ariaLabel: "回答した人の割合" })),
-    ...(decideFirst ? [] : editors),
+    ...(resultFirst ? [] : editors),
     soon && !allIn && el("p", { className: "plan-remind", textContent: `しめきりは${left <= 0 ? "今日" : "明日"}です。まだの${poll.pending?.length && !partialMembers(poll) ? `${poll.pending.length}人（${poll.pending.join("・")}）` : rest ? `${rest}人${poll.pending?.length ? `（${poll.pending.join("・")}など）` : ""}` : "人"}に「${sendLabel}」で知らせましょう` }),
     due && !anyAnswer && el("p", { className: "hint", textContent: "「しめきりを延ばす」で日を決め直し、もう一度みんなに送りましょう" }),
     anyAnswer && el("ul", {}, ...rows.filter(([, , p]) => !choose(p)).map(([label, , p]) => line(label, p))),
@@ -878,7 +881,7 @@ function renderPollPlan(poll) {
         href: `https://line.me/R/share?text=${encodeURIComponent(anyAnswer ? progressMessage(poll, standing) : pollMessage(poll))}` }),
     ].filter(Boolean)),
     anyAnswer && !ready && el("p", { className: "hint", textContent: "まとめて決められないものは、下の「この店に決定」「この日に決定」で選べます" }),
-    ...(decideFirst ? editors : []),
+    ...(resultFirst ? editors : []),
   ].filter(Boolean));
 }
 
@@ -1090,7 +1093,7 @@ $("compare").addEventListener("pointerdown", (e) => {
   if (b) { place = null; holdPlace(b.dataset.place); }
 }, true);
 
-async function castVote(poll, shopId, shops) {
+async function castVote(poll, shopId) {
   const name = $("voter-name").value.trim();
   if (!name) { place = null; $("voter-name").focus(); return toast("先に名前を入れてください"); }
   storage.set(NAME_KEY, name);
@@ -1101,21 +1104,25 @@ async function castVote(poll, shopId, shops) {
       method: undo ? "DELETE" : "PUT",
       body: undo ? { voter: voterToken } : { voter: voterToken, name, shopId },
     });
-    openCompare(shops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    await syncPollShops();
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
     restorePlace();
     toast(undo ? "投票を取り消しました" : "投票しました");
   } catch (e) {
     place = null;
+    // 見ている間に店が外された（おすすめの取り下げ）・決まったときは、いまの投票を出し直す（B-073）
+    if (e.status === 400 || e.status === 409) await refreshPoll();
     toast(e.message);
   }
 }
 
-async function decideShop(poll, shopId, shops) {
-  const name = shops.find((s) => s.id === shopId)?.name;
+async function decideShop(poll, shopId) {
+  const name = pollShops.find((s) => s.id === shopId)?.name;
   if (shopId && !window.confirm(`${name ? `「${name}」` : "このお店"}に決定しますか？（決定すると投票は締め切られます）`)) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, shopId } });
-    openCompare(shops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    await syncPollShops();
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
     showPollNotice();
     toast(shopId ? "お店を決定しました。投票は締め切られます" : "決定を取り消しました");
   } catch (e) {
@@ -1138,14 +1145,13 @@ const shopsToAdd = (poll) => [...shortlist.values()].filter((s) => s.hotpepper &
 function renderPollExtras(poll) {
   const box = $("add-shops");
   const canAdd = poll?.isOwner && !poll.decided && poll.ids.length < MAX_SHORTLIST;
-  box.hidden = !canAdd;
-  if (canAdd) {
-    const extra = shopsToAdd(poll).slice(0, MAX_SHORTLIST - poll.ids.length);
-    box.replaceChildren(extra.length
-      ? el("button", { type: "button", className: "chip", textContent: `＋ 候補の${extra.length}店を投票に追加`,
-        title: extra.map((s) => s.name).join("、"), onclick: () => addShops(poll, extra) })
-      : el("p", { className: "hint", textContent: "お店を足す：検索 →「＋ 候補に入れる」→「投票を開く」（6店まで）" }));
+  const extra = canAdd ? shopsToAdd(poll).slice(0, MAX_SHORTLIST - poll.ids.length) : [];
+  box.hidden = !extra.length;
+  if (extra.length) {
+    box.replaceChildren(el("button", { type: "button", className: "chip", textContent: `＋ 候補の${extra.length}店を投票に追加`,
+      title: extra.map((s) => s.name).join("、"), onclick: () => addShops(poll, extra) }));
   }
+  renderSuggest(poll);
   $("comments").hidden = !poll;
   if (!poll) return;
   $("comments-title").textContent = `ひとこと（${poll.comments.length}）`;
@@ -1160,12 +1166,144 @@ function renderPollExtras(poll) {
 async function addShops(poll, shops) {
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/shops`, { method: "PUT", body: { voter: voterToken, ids: shops.map((s) => s.id) } });
-    const data = await fetchPollShops();
-    showResults(data.results);
-    $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    await showChangedShops();
     toast(`${shops.length}店を投票に追加しました`);
+    return true;
   } catch (e) {
+    toast(e.message);
+    return false;
+  }
+}
+
+// 候補の店が増えた・減ったあと、比較表と後ろの一覧の両方を出し直す
+async function showChangedShops() {
+  const data = await fetchPollShops();
+  showResults(data.results);
+  $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
+  openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+}
+
+// ---- 投票ページから、おすすめのお店を足す（受け取った人は1人1店、幹事は6店まで。B-073） ----
+// 欄を開いているか・どの検索の結果かは、投票するたびに描き直しても残す。別の投票を開いたら忘れる
+let suggesting = { pollId: null, open: false, seq: 0 };
+
+function renderSuggest(poll) {
+  const ok = canSuggest(poll, MAX_SHORTLIST);
+  if (!ok || suggesting.pollId !== poll.id) resetSuggest(poll?.id ?? null);
+  $("suggest").hidden = !ok;
+  $("suggest-open").hidden = suggesting.open;
+  $("suggest-open").setAttribute("aria-expanded", String(suggesting.open));
+  $("suggest-panel").hidden = !suggesting.open;
+}
+
+function resetSuggest(pollId) {
+  suggesting = { pollId, open: false, seq: suggesting.seq + 1 };
+  $("suggest-word").value = "";
+  $("suggest-note").textContent = "";
+  $("suggest-list").replaceChildren();
+}
+
+function openSuggest() {
+  suggesting.open = true;
+  renderSuggest(currentPoll);
+  const near = suggestCenter(pollShops);
+  $("suggest-note").textContent = `${near ? `「${near.name}」の近くから探します。` : ""}${currentPoll.isOwner ? "候補は合わせて6店までです" : "足せるのは1人1店です"}`;
+  $("suggest-word").focus();
+}
+
+function closeSuggest() {
+  resetSuggest(currentPoll?.id ?? null);
+  renderSuggest(currentPoll);
+  $("suggest-open").focus();
+}
+
+async function searchSuggest(ev) {
+  ev.preventDefault();
+  if (!currentPoll) return;
+  const word = $("suggest-word").value.trim();
+  const center = suggestCenter(pollShops);
+  const params = suggestParams(word, center, compareAt);
+  if (!params) { $("suggest-note").textContent = "お店の名前か、地名と食べたいものを入れてください"; return; }
+  $("suggest-word").blur(); // キーボードを閉じて、結果を見せる
+  const seq = ++suggesting.seq;
+  $("suggest-note").textContent = "探しています…";
+  $("suggest-list").replaceChildren();
+  try {
+    let shops = center ? suggestList((await api(`/api/search?${params}`)).results, currentPoll, word) : [];
+    let area = null;
+    // 近くになければ（候補の場所が分からないときも）、言葉の中の地名で探す（「博多 もつ鍋」）。
+    // 地名がないときは全国の店が出てしまうので使わない
+    if (!shops.length && word) {
+      const data = await api(`/api/search?${suggestParams(word, null, compareAt)}`);
+      area = data.area;
+      if (area) shops = suggestList(data.results, currentPoll, word);
+    }
+    if (seq !== suggesting.seq) return; // もっと新しい検索が出ている・欄を閉じた
+    $("suggest-note").textContent = !shops.length ? "近くには見つかりませんでした。店名の一部や、ほかの言葉で探してみてください"
+      : area ? `近くにはないので、${area.name}のお店を出しています` : word ? `「${center.name}」から近い順です（店名が合うお店が先）` : `「${center.name}」の近くのお店です`;
+    $("suggest-list").replaceChildren(...shops.map(suggestItem));
+  } catch (e) {
+    if (seq === suggesting.seq) $("suggest-note").textContent = e.message;
+  }
+}
+
+function suggestItem(shop) {
+  const add = el("button", { type: "button", className: "chip decide", textContent: "足す", ariaLabel: `${shop.name}を候補に足す` });
+  add.addEventListener("click", async () => {
+    add.disabled = true; // 続けて押しても1回だけ送る
+    await suggestShop(shop);
+    add.disabled = false;
+  });
+  return el("li", {}, el("div", {},
+    el("strong", { textContent: shop.name }),
+    el("p", { className: "hint" }, hoursBadge(shop.hours),
+      [shop.genre, shop.hotpepper.budget?.replace(/～/g, "〜"), distanceText(shop.distance), shop.hotpepper.access || shop.address].filter(Boolean).join("・"))), add);
+}
+
+async function suggestShop(shop) {
+  const poll = currentPoll;
+  if (poll.isOwner) {
+    if (await addShops(poll, [shop])) { closeSuggest(); showVoteButton(shop.id); }
+    return;
+  }
+  const name = $("voter-name").value.trim();
+  if (!name) { $("voter-name").focus(); return toast("先に名前を入れてください"); }
+  storage.set(NAME_KEY, name);
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/suggestion`, { method: "PUT", body: { voter: voterToken, name, shopId: shop.id } });
+    await showChangedShops();
+    showVoteButton(shop.id);
+    toast(`「${shop.name}」を候補に足しました。「ここがいい」で投票もできます`);
+  } catch (e) {
+    if (e.status === 409) await refreshPoll(); // ほかの人が先に足した・決まった
+    toast(e.message);
+  }
+}
+
+// 足した店の「ここがいい」を見える所に出す（続けて投票できるように）
+function showVoteButton(shopId) {
+  const b = placed(`vote:${shopId}`);
+  b?.scrollIntoView({ block: "center", inline: "center" });
+  b?.focus({ preventScroll: true });
+}
+
+// 比較表の店名の下：だれのおすすめか。足した本人と幹事には外すボタンも（ほかの人が投票したあとは外せない）
+function suggestedBy(poll, shop) {
+  const s = poll.suggestions?.find((x) => x.shopId === shop.id);
+  if (!s) return null;
+  return el("span", { className: "suggested" }, el("small", { textContent: s.me ? "あなたのおすすめ" : `${withSan(s.name)}のおすすめ` }),
+    s.canRemove && el("button", { type: "button", className: "remove", textContent: s.me ? "取り下げる" : "外す", onclick: () => removeSuggested(poll, shop) }));
+}
+
+async function removeSuggested(poll, shop) {
+  const voted = poll.tally[shop.id] ? "このお店への投票も取り消されます。" : "";
+  if (!window.confirm(`「${shop.name}」を候補から外しますか？${voted}`)) return;
+  try {
+    currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/suggestion`, { method: "DELETE", body: { voter: voterToken, shopId: shop.id } });
+    await showChangedShops();
+    toast("候補から外しました");
+  } catch (e) {
+    if (e.status === 404 || e.status === 409) await refreshPoll();
     toast(e.message);
   }
 }
@@ -1303,6 +1441,7 @@ async function answerDate(poll, date, a) {
   holdPlace(`date:${date}:${a}`);
   try {
     currentPoll = await sendAnswers(poll, date, a, name);
+    await syncPollShops();
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
     restorePlace();
   } catch (e) {
@@ -1372,12 +1511,22 @@ async function loadPoll(id, { justCreated = false } = {}) {
 }
 
 // 投票の店を取り直す。日程があれば、決定した日（なければいちばん都合がよい日）の営業状態で見る
+let pollShopIds = ""; // pollShops を取ったときの候補の店
 async function fetchPollShops() {
+  const ids = currentPoll.ids.join(",");
   const day = currentPoll.decidedDate ?? currentPoll.schedule?.find((d) => d.best)?.date ?? currentPoll.dates?.[0] ?? null;
   compareAt = day;
   const data = await api(`/api/search?ids=${encodeURIComponent(currentPoll.ids.join(","))}${day ? `&at=${encodeURIComponent(day)}` : ""}`);
   pollShops = data.results;
+  pollShopIds = ids;
   return data;
+}
+
+// 投票などの返事で候補の店が変わっていたら（ほかの人がおすすめを足した・外した）、店の情報も取り直す（B-073）。
+// 投票そのものは済んでいるので、取り直せなくても今ある情報で続ける
+async function syncPollShops() {
+  if (currentPoll.ids.join(",") === pollShopIds) return;
+  try { await fetchPollShops(); } catch { /* 次の操作か「更新」で取り直す */ }
 }
 
 async function refreshPoll() {
@@ -2036,6 +2185,9 @@ $("add-date").addEventListener("click", () => addDateInput());
 $("share-deadline").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
+$("suggest-open").addEventListener("click", openSuggest);
+$("suggest-cancel").addEventListener("click", closeSuggest);
+$("suggest-form").addEventListener("submit", searchSuggest);
 $("comment-form").addEventListener("submit", sendComment);
 $("to-comments").addEventListener("click", () => {
   $("comments").scrollIntoView({ behavior: "smooth", block: "end" });

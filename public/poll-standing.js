@@ -50,6 +50,12 @@ export function pollStanding(poll, { shopName, fmtDate }) {
   return { shop, date: { lead: null, text } };
 }
 
+// 同点のうち選んでおくもの：幹事が選んだもの（まだ同点に残っていれば）→ 目安 → なし（B-089）
+export const tiePick = (p, picked) => (p.tied.some((t) => t.value === picked) ? picked : p.suggest?.value ?? null);
+
+// 決めどき（全員が答えた・しめきりを過ぎた）で回答があれば、しめきり・人数・名前の欄より先に結果を見せる（B-072）
+export const decideFirst = ({ anyAnswer, due, allIn }) => Boolean(anyAnswer && (due || allIn));
+
 // まとめて決められるか：まだ決まっていないものすべてに、1位か同点の候補がある
 export const canDecide = (standing) => [standing.shop, standing.date].filter(Boolean).every((p) => p.decided || p.lead || p.tied);
 

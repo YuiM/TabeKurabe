@@ -232,6 +232,15 @@ export function createApp({
     }
   }
 
+  // 受け取った人が足す店は、実在するか確かめる（形だけ正しい ID を入れると、画面に出ない候補が6店の枠を埋めてしまうため。B-073）
+  async function requireShop(id) {
+    if (typeof id !== "string" || !SHOP_ID.test(id)) throw new HttpError(400, "shopId が不正です");
+    const { results, status } = await search(parseQuery(new URLSearchParams({ ids: id })).query);
+    if (results.some((r) => r.id === id)) return;
+    if (status.every((s) => s.ok)) throw new HttpError(400, "お店が見つかりませんでした");
+    throw new HttpError(503, "いまお店を確かめられません。少し待ってからもう一度お試しください");
+  }
+
   function limit(limiter, req) {
     const wait = limiter.hit(clientIp(req, trustProxy));
     if (wait) throw new HttpError(429, "リクエストが多すぎます。しばらく待ってからもう一度お試しください", { "Retry-After": String(wait) });
@@ -295,6 +304,20 @@ export function createApp({
       const input = await readJson(req);
       polls.addShops(sh[1], input);
       return polls.get(sh[1], input.voter);
+    }
+    const sg = p.match(/^\/api\/polls\/([^/]+)\/suggestion$/);
+    if (sg) {
+      allow("PUT", "DELETE");
+      limit(limits.vote, req);
+      const input = await readJson(req);
+      if (method === "PUT") {
+        if (!polls.get(sg[1])) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+        await requireShop(input?.shopId);
+        polls.suggest(sg[1], input);
+      } else {
+        polls.unsuggest(sg[1], input);
+      }
+      return polls.get(sg[1], input.voter);
     }
     const cm = p.match(/^\/api\/polls\/([^/]+)\/comment$/);
     if (cm) {

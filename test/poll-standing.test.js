@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { suggestDate, pollStanding, canDecide, decisionFrom } from "../public/poll-standing.js";
+import { suggestDate, pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "../public/poll-standing.js";
 
 const names = (n, p) => Array.from({ length: n }, (_, i) => `${p}${i}`);
 const day = (date, y, m, n, best = true) => ({ date, yes: names(y, "y"), maybe: names(m, "m"), no: names(n, "n"), best });
@@ -54,4 +54,19 @@ test("票・回答がないものがあれば、まとめて決められない�
   const shopOnly = pollStanding(poll({ dates: [], schedule: [], leadingShops: ["a", "b"] }), opt);
   assert.equal(shopOnly.date, null);
   assert.deepEqual(decisionFrom(shopOnly, { shop: "b" }), { body: { shopId: "b" }, missing: [] });
+});
+
+test("同点で選んだものは、同点に残っている間は残す。なければ目安、目安もなければ選ばない（B-089）", () => {
+  const p = { tied: [{ value: "d1" }, { value: "d2" }], suggest: { value: "d1", reason: "" } };
+  assert.equal(tiePick(p, "d2"), "d2", "更新しても幹事が選んだもの");
+  assert.equal(tiePick(p, undefined), "d1");
+  assert.equal(tiePick(p, "d9"), "d1", "選んだ日が同点でなくなった");
+  assert.equal(tiePick({ ...p, suggest: null }, "d9"), null);
+});
+
+test("結果を先に見せるのは、回答があって、全員が答えたかしめきりを過ぎたとき（B-089）", () => {
+  assert.equal(decideFirst({ anyAnswer: 1, due: false, allIn: true }), true);
+  assert.equal(decideFirst({ anyAnswer: 1, due: true, allIn: false }), true);
+  assert.equal(decideFirst({ anyAnswer: 1, due: false, allIn: false }), false);
+  assert.equal(decideFirst({ anyAnswer: 0, due: true, allIn: false }), false);
 });

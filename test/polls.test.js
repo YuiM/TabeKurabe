@@ -286,6 +286,86 @@ test("候補の追加：作った人だけが、合わせて6店まで足せる�
   assert.equal((await fetch(`${app.base}/api/polls/nopenopenopenope/shops`, json("PUT", { voter: VOTER_A, ids: ["demo-hp-3"] }))).status, 404);
 });
 
+test("おすすめの店：受け取った人が1人1店だけ足せる。取り下げは本人か幹事、ほかの人の票があれば不可（B-073）", async (t) => {
+  const app = await start();
+  t.after(app.close);
+  const VOTER_C = "c".repeat(32);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { title: "t", ids: ["demo-hp-0"], voter: VOTER_A }))).json();
+  const put = (voter, shopId, name = "はなこ") => fetch(`${app.base}/api/polls/${id}/suggestion`, json("PUT", { voter, name, shopId }));
+  const del = (voter, shopId) => fetch(`${app.base}/api/polls/${id}/suggestion`, json("DELETE", { voter, shopId }));
+  const vote = (voter, shopId) => fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter, name: "x", shopId }));
+  const view = async (voter) => (await fetch(`${app.base}/api/polls/${id}`, { headers: { "X-Voter-Token": voter } })).json();
+
+  // 名前なし・不正な ID・実在しない店は 400、もう候補にある店は 409。どれも候補は変わらない
+  assert.equal((await put(VOTER_B, "demo-hp-1", " ")).status, 400);
+  for (const bad of ["../x", 1, null, ["demo-hp-1"], "demo-hp-99"]) assert.equal((await put(VOTER_B, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await put(VOTER_B, "demo-hp-0")).status, 409);
+  assert.equal((await put("短い", "demo-hp-1")).status, 400);
+  assert.deepEqual((await view(VOTER_B)).ids, ["demo-hp-0"]);
+
+  let r = await put(VOTER_B, "demo-hp-1");
+  assert.equal(r.status, 200);
+  let poll = await r.json();
+  assert.deepEqual(poll.ids, ["demo-hp-0", "demo-hp-1"]);
+  assert.deepEqual(poll.suggestions, [{ shopId: "demo-hp-1", name: "はなこ", me: true, canRemove: true }]);
+  assert.ok(!JSON.stringify(poll).includes(VOTER_B), "トークンは返さない");
+  assert.equal((await put(VOTER_B, "demo-hp-2")).status, 409, "2店目は足せない");
+  assert.equal((await put(VOTER_C, "demo-hp-1")).status, 409, "同じ店は足せない");
+  assert.equal((await put(VOTER_C, "demo-hp-2", "けん")).status, 200, "別の人は足せる");
+
+  // 取り下げ：関係ない人は 403、幹事が作った候補は 404
+  assert.equal((await del(VOTER_C, "demo-hp-1")).status, 403);
+  assert.equal((await del(VOTER_A, "demo-hp-0")).status, 404);
+  // ほかの人の票があれば本人も幹事も外せない
+  await vote(VOTER_C, "demo-hp-1");
+  assert.equal((await del(VOTER_B, "demo-hp-1")).status, 409);
+  assert.equal((await del(VOTER_A, "demo-hp-1")).status, 409);
+  assert.equal((await view(VOTER_A)).suggestions[0].canRemove, false);
+  // 票が本人のものだけなら外せて、その票も消える。ほかの票とほかのおすすめは残る
+  await vote(VOTER_C, "demo-hp-0");
+  await vote(VOTER_B, "demo-hp-1");
+  assert.equal((await view(VOTER_C)).suggestions[0].canRemove, false, "関係ない人には外すボタンを出さない");
+  r = await del(VOTER_B, "demo-hp-1");
+  assert.equal(r.status, 200);
+  poll = await r.json();
+  assert.deepEqual(poll.ids, ["demo-hp-0", "demo-hp-2"]);
+  assert.deepEqual(poll.tally, { "demo-hp-0": 1 });
+  assert.deepEqual(poll.suggestions.map((s) => s.name), ["けん"]);
+  // 取り下げたら、もう1度足せる。幹事はほかの人のおすすめを外せる
+  assert.equal((await put(VOTER_B, "demo-hp-3")).status, 200);
+  assert.equal((await del(VOTER_A, "demo-hp-2")).status, 200);
+  // お店の決定後は足せない・外せない
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0" }));
+  assert.equal((await put(VOTER_C, "demo-hp-4")).status, 409);
+  assert.equal((await del(VOTER_B, "demo-hp-3")).status, 409);
+  assert.equal((await fetch(`${app.base}/api/polls/nopenopenopenope/suggestion`, json("PUT", { voter: VOTER_B, name: "x", shopId: "demo-hp-3" }))).status, 404);
+});
+
+test("おすすめの店：合わせて6店まで・しめきり後は足せない。店を確かめられないときは 503 で足さない（B-073）", async (t) => {
+  let now = Date.parse("2026-12-25T12:00:00+09:00");
+  let down = false;
+  const shopFetch = async (url) => {
+    if (down) throw new Error("timeout");
+    const ids = (new URL(url).searchParams.get("id") ?? "").split(",").filter(Boolean);
+    return Response.json({ results: { shop: ids.map((i) => ({ id: i, name: i, lat: "33.5", lng: "130.4" })) } });
+  };
+  const app = await start({ hotpepperKey: "test-key", fetch: shopFetch, clock: () => now });
+  t.after(app.close);
+  const make = async (n, extra) => (await (await fetch(`${app.base}/api/polls`, json("POST", { title: "t", voter: VOTER_A,
+    ids: Array.from({ length: n }, (_, i) => `J00000000${i}`), ...extra }))).json()).id;
+  const put = (id, voter, shopId) => fetch(`${app.base}/api/polls/${id}/suggestion`, json("PUT", { voter, name: "x", shopId }));
+  const full = await make(5);
+  assert.equal((await put(full, VOTER_B, "J000000008")).status, 200);
+  assert.equal((await put(full, "c".repeat(32), "J000000009")).status, 409);
+  const due = await make(1, { deadline: "2026-12-25" });
+  down = true;
+  assert.equal((await put(due, VOTER_B, "J000000007")).status, 503);
+  down = false;
+  now += 86400000;
+  assert.equal((await put(due, VOTER_B, "J000000007")).status, 409);
+  assert.deepEqual((await (await fetch(`${app.base}/api/polls/${due}`)).json()).ids, ["J000000000"]);
+});
+
 test("ひとこと：1人1つ、書き直し・空で削除、自分のものが分かる。決定後も書ける", async (t) => {
   const app = await start();
   t.after(app.close);

@@ -55,5 +55,15 @@ export function openDb(file = ":memory:") {
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (poll_id, voter)
   )`);
+  // 受け取った人が足したおすすめの店（1人1店まで・同じ店は1つだけ）。店の ID は polls.shop_ids にも入る（B-073）
+  db.exec(`CREATE TABLE IF NOT EXISTS suggestions (
+    poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    voter      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    shop_id    TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (poll_id, voter),
+    UNIQUE (poll_id, shop_id)
+  )`);
   return db;
 }

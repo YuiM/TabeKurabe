@@ -133,6 +133,10 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     hasCommenter: db.prepare("SELECT 1 FROM comments WHERE poll_id = ? AND voter = ?"),
     upsertComment: db.prepare(`INSERT INTO comments (poll_id, voter, name, text, updated_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (poll_id, voter) DO UPDATE SET name = excluded.name, text = excluded.text, updated_at = excluded.updated_at`),
+    suggestions: db.prepare("SELECT voter, name, shop_id FROM suggestions WHERE poll_id = ? ORDER BY created_at"),
+    insertSuggestion: db.prepare("INSERT INTO suggestions (poll_id, voter, name, shop_id, created_at) VALUES (?, ?, ?, ?, ?)"),
+    removeSuggestion: db.prepare("DELETE FROM suggestions WHERE poll_id = ? AND shop_id = ?"),
+    removeShopVotes: db.prepare("DELETE FROM votes WHERE poll_id = ? AND shop_id = ?"),
     removeComment: db.prepare("DELETE FROM comments WHERE poll_id = ? AND voter = ?"),
   };
   const cutoff = () => clock() - POLL_TTL_DAYS * DAY;
@@ -148,6 +152,21 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     const { pending, extra } = matchMembers(members, names);
     return { members, pending, unlisted: extra };
   }
+
+  // 2つ以上の書き込みを、全部できるか・何も変えないかのどちらかにする
+  function atomically(write) {
+    db.exec("BEGIN");
+    try {
+      write();
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  // おすすめの店に、足した本人と自分以外の票が入っているか（入っていれば外せない）
+  const votedByOthers = (votes, s, me) => votes.some((v) => v.shop_id === s.shop_id && v.voter !== me && v.voter !== s.voter);
 
   function find(id) {
     if (typeof id !== "string" || !POLL_ID.test(id)) return null;
@@ -207,6 +226,11 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         isOwner,
         decided: row.decided_shop ?? null,
         leadingShops,
+        // 受け取った人が足したおすすめの店と、足した人の名前（B-073）
+        suggestions: stmt.suggestions.all(row.id).map((s) => ({
+          shopId: s.shop_id, name: s.name, me: s.voter === me,
+          canRemove: !row.decided_shop && (s.voter === me || isOwner) && !votedByOthers(votes, s, me),
+        })),
         comments: stmt.comments.all(row.id).map((c) => ({ name: c.name, text: c.text, me: c.voter === me })),
         ...sched,
         // 参加する人の名前と、まだ答えていない人（B-074）。名簿は幹事が入れたものなので、幹事にだけ返す
@@ -227,15 +251,10 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const date = hasDate ? input.date ?? null : undefined;
       if (shopId != null && !JSON.parse(row.shop_ids).includes(shopId)) throw new HttpError(400, "この投票にない店です");
       if (date != null && !JSON.parse(row.dates ?? "[]").includes(date)) throw new HttpError(400, "この投票にない日程です");
-      db.exec("BEGIN");
-      try {
+      atomically(() => {
         if (hasShop) stmt.decide.run(shopId, row.id);
         if (hasDate) stmt.decideDate.run(date, row.id);
-        db.exec("COMMIT");
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
+      });
     },
 
     // 幹事があとから回答のしめきりを変える・延ばす・なくす（null）（B-054）。決め方は作るときと同じ
@@ -313,6 +332,45 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const ids = [...new Set([...JSON.parse(row.shop_ids), ...add])];
       if (ids.length > MAX_SHOPS) throw new HttpError(400, `候補は合わせて${MAX_SHOPS}店までです`);
       stmt.setShops.run(JSON.stringify(ids), row.id);
+    },
+
+    // 受け取った人が、おすすめの店を1店だけ候補に足す（B-073）。合わせて6店まで。
+    // しめきりを過ぎたあと・お店の決定後は足せない（みんなが答え終わってから候補が増えないように）
+    suggest(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const voter = requireVoter(input?.voter);
+      const name = cleanText(input?.name, 20);
+      if (!name) throw new HttpError(400, "名前を入れてください（20文字まで）");
+      if (typeof input?.shopId !== "string" || !SHOP_ID.test(input.shopId)) throw new HttpError(400, "shopId が不正です");
+      if (row.decided_shop) throw new HttpError(409, "お店は決定済みです");
+      if (isPastDeadline(row.deadline, clock())) throw new HttpError(409, "しめきりを過ぎたので、お店は足せません");
+      const ids = JSON.parse(row.shop_ids);
+      if (ids.includes(input.shopId)) throw new HttpError(409, "そのお店は、もう候補にあります");
+      if (stmt.suggestions.all(row.id).some((s) => s.voter === voter)) throw new HttpError(409, "おすすめは1人1店までです。変えるときは、先に取り下げてください");
+      if (ids.length >= MAX_SHOPS) throw new HttpError(409, `候補は合わせて${MAX_SHOPS}店までです`);
+      atomically(() => {
+        stmt.insertSuggestion.run(row.id, voter, name, input.shopId, stamp());
+        stmt.setShops.run(JSON.stringify([...ids, input.shopId]), row.id);
+      });
+    },
+
+    // おすすめの店を外す（足した本人か幹事）。幹事が作った候補は外せない。
+    // ほかの人がもう投票していれば外せない（知らないうちに票が消えないように）
+    unsuggest(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const me = requireVoter(input?.voter);
+      const found = stmt.suggestions.all(row.id).find((s) => s.shop_id === input?.shopId);
+      if (!found) throw new HttpError(404, "おすすめのお店が見つかりません");
+      if (found.voter !== me && !(row.owner && me === row.owner)) throw new HttpError(403, "外せるのは、足した人と投票を作った人だけです");
+      if (row.decided_shop) throw new HttpError(409, "お店は決定済みです");
+      if (votedByOthers(stmt.votes.all(row.id), found, me)) throw new HttpError(409, "ほかの人が投票しているので、外せません");
+      atomically(() => {
+        stmt.removeShopVotes.run(row.id, found.shop_id);
+        stmt.removeSuggestion.run(row.id, found.shop_id);
+        stmt.setShops.run(JSON.stringify(JSON.parse(row.shop_ids).filter((i) => i !== found.shop_id)), row.id);
+      });
     },
 
     // ひとこと（1人1つ。空にすると消える）。決定後も書ける（「遅れます」など）
