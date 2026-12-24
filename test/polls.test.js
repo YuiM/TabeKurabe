@@ -341,6 +341,21 @@ test("おすすめの店：受け取った人が1人1店だけ足せる。取り
   assert.equal((await fetch(`${app.base}/api/polls/nopenopenopenope/suggestion`, json("PUT", { voter: VOTER_B, name: "x", shopId: "demo-hp-3" }))).status, 404);
 });
 
+test("おすすめの店：候補と同じ建物で名前が似た店を足しても、?ids= で両方の店が返る（B-091）", async (t) => {
+  const names = { J000000001: "もつ鍋 花", J000000002: "もつ鍋 花 別館" };
+  const shopFetch = async (url) => Response.json({ results: { shop: new URL(url).searchParams.get("id").split(",")
+    .map((id) => ({ id, name: names[id], lat: "33.5", lng: "130.4" })) } });
+  const app = await start({ hotpepperKey: "test-key", fetch: shopFetch });
+  t.after(app.close);
+  for (const [first, second] of [["J000000001", "J000000002"], ["J000000002", "J000000001"]]) {
+    const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { title: "t", ids: [first], voter: VOTER_A }))).json();
+    const r = await fetch(`${app.base}/api/polls/${id}/suggestion`, json("PUT", { voter: VOTER_B, name: "x", shopId: second }));
+    const { ids } = await r.json();
+    const { results } = await (await fetch(`${app.base}/api/search?ids=${ids.join(",")}`)).json();
+    assert.deepEqual(results.map((s) => [s.id, s.name]), [[first, names[first]], [second, names[second]]]);
+  }
+});
+
 test("おすすめの店：合わせて6店まで・しめきり後は足せない。店を確かめられないときは 503 で足さない（B-073）", async (t) => {
   let now = Date.parse("2026-12-25T12:00:00+09:00");
   let down = false;

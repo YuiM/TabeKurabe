@@ -2,7 +2,7 @@ import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
 import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
 import { pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "./poll-standing.js";
-import { canSuggest, suggestCenter, suggestParams, suggestList } from "./poll-suggest.js";
+import { canSuggest, suggestCenter, suggestParams, suggestList, shopsFailed } from "./poll-suggest.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -19,7 +19,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v49";
+const APP_VERSION = "tabekurabe-v50";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -958,7 +958,7 @@ async function saveMembers(poll, members) {
   if (JSON.stringify(next) === JSON.stringify(poll.members ?? null)) return renderPollPlan(poll);
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/members`, { method: "PUT", body: { voter: voterToken, members: next } });
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPoll();
     toast(next ? `${next.length}人の名前を入れました` : "名前をなくしました");
   } catch (e) {
     toast(e.message);
@@ -969,7 +969,7 @@ async function saveHeadcount(poll, headcount) {
   if (headcount === (poll.headcount ?? null)) return renderPollPlan(poll);
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/headcount`, { method: "PUT", body: { voter: voterToken, headcount } });
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPoll();
     toast(headcount ? `参加する人数を${headcount}人にしました` : "参加する人数をなくしました");
   } catch (e) {
     toast(e.message);
@@ -980,7 +980,7 @@ async function saveDeadline(poll, deadline) {
   if (deadline === (poll.deadline ?? null)) return renderPollPlan(poll);
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/deadline`, { method: "PUT", body: { voter: voterToken, deadline } });
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPoll();
     toast(deadline ? `しめきりを${fmtDay(deadline)}にしました。LINEでみんなに知らせましょう` : "しめきりをなくしました");
   } catch (e) {
     toast(e.message);
@@ -1000,8 +1000,8 @@ async function decideAll(poll, standing) {
   if (!window.confirm(`${what}に決定しますか？（決定すると投票・回答は締め切られます）`)) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body });
-    if (body.date) await fetchPollShops(); // 決めた日の営業状態に切り替える
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    if (body.date) await loadPollShops(); // 決めた日の営業状態に切り替える
+    showPoll();
     showPollNotice();
     toast("決定しました。「LINEで案内」でみんなに知らせましょう");
   } catch (e) {
@@ -1104,9 +1104,7 @@ async function castVote(poll, shopId) {
       method: undo ? "DELETE" : "PUT",
       body: undo ? { voter: voterToken } : { voter: voterToken, name, shopId },
     });
-    await syncPollShops();
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
-    restorePlace();
+    showPoll();
     toast(undo ? "投票を取り消しました" : "投票しました");
   } catch (e) {
     place = null;
@@ -1121,8 +1119,7 @@ async function decideShop(poll, shopId) {
   if (shopId && !window.confirm(`${name ? `「${name}」` : "このお店"}に決定しますか？（決定すると投票は締め切られます）`)) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, shopId } });
-    await syncPollShops();
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPoll();
     showPollNotice();
     toast(shopId ? "お店を決定しました。投票は締め切られます" : "決定を取り消しました");
   } catch (e) {
@@ -1166,8 +1163,8 @@ function renderPollExtras(poll) {
 async function addShops(poll, shops) {
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/shops`, { method: "PUT", body: { voter: voterToken, ids: shops.map((s) => s.id) } });
-    await showChangedShops();
-    toast(`${shops.length}店を投票に追加しました`);
+    const loaded = await showChangedShops();
+    toast(`${shops.length}店を投票に追加しました${loaded ? "" : SHOPS_LATER}`);
     return true;
   } catch (e) {
     toast(e.message);
@@ -1175,12 +1172,14 @@ async function addShops(poll, shops) {
   }
 }
 
-// 候補の店が増えた・減ったあと、比較表と後ろの一覧の両方を出し直す
+// 候補の店が増えた・減ったあと、比較表と後ろの一覧の両方を出し直す。店の情報を取れたかを返す
+const SHOPS_LATER = "。お店の情報は、少し待って「更新」を押すと出ます";
 async function showChangedShops() {
-  const data = await fetchPollShops();
-  showResults(data.results);
-  $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
+  const loaded = await loadPollShops();
+  showResults(pollShops);
+  $("summary").textContent = `「${currentPoll.title}」の候補 ${currentPoll.ids.length}店`;
   openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+  return loaded;
 }
 
 // ---- 投票ページから、おすすめのお店を足す（受け取った人は1人1店、幹事は6店まで。B-073） ----
@@ -1217,6 +1216,12 @@ function closeSuggest() {
   $("suggest-open").focus();
 }
 
+async function findShops(params) {
+  const data = await api(`/api/search?${params}`);
+  if (shopsFailed(data)) throw new Error("いまお店を探せません。少し待ってからもう一度お試しください");
+  return data;
+}
+
 async function searchSuggest(ev) {
   ev.preventDefault();
   if (!currentPoll) return;
@@ -1229,12 +1234,12 @@ async function searchSuggest(ev) {
   $("suggest-note").textContent = "探しています…";
   $("suggest-list").replaceChildren();
   try {
-    let shops = center ? suggestList((await api(`/api/search?${params}`)).results, currentPoll, word) : [];
+    let shops = center ? suggestList((await findShops(params)).results, currentPoll, word) : [];
     let area = null;
     // 近くになければ（候補の場所が分からないときも）、言葉の中の地名で探す（「博多 もつ鍋」）。
     // 地名がないときは全国の店が出てしまうので使わない
     if (!shops.length && word) {
-      const data = await api(`/api/search?${suggestParams(word, null, compareAt)}`);
+      const data = await findShops(suggestParams(word, null, compareAt));
       area = data.area;
       if (area) shops = suggestList(data.results, currentPoll, word);
     }
@@ -1271,9 +1276,9 @@ async function suggestShop(shop) {
   storage.set(NAME_KEY, name);
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/suggestion`, { method: "PUT", body: { voter: voterToken, name, shopId: shop.id } });
-    await showChangedShops();
+    const loaded = await showChangedShops();
     showVoteButton(shop.id);
-    toast(`「${shop.name}」を候補に足しました。「ここがいい」で投票もできます`);
+    toast(`「${shop.name}」を候補に足しました${loaded ? "。「ここがいい」で投票もできます" : SHOPS_LATER}`);
   } catch (e) {
     if (e.status === 409) await refreshPoll(); // ほかの人が先に足した・決まった
     toast(e.message);
@@ -1318,7 +1323,7 @@ async function sendComment(ev) {
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(currentPoll.id)}/comment`, { method: "PUT", body: { voter: voterToken, name, text } });
     $("comment-text").blur();
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    showPoll();
     toast(text ? "ひとことを送りました" : "ひとことを消しました");
   } catch (e) {
     toast(e.message);
@@ -1441,9 +1446,7 @@ async function answerDate(poll, date, a) {
   holdPlace(`date:${date}:${a}`);
   try {
     currentPoll = await sendAnswers(poll, date, a, name);
-    await syncPollShops();
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
-    restorePlace();
+    showPoll();
   } catch (e) {
     place = null;
     toast(e.message);
@@ -1454,8 +1457,8 @@ async function decideDate(poll, date) {
   if (date && !window.confirm(`${fmtDate(date)} に決定しますか？（決定すると日程の回答は締め切られます）`)) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, date } });
-    await fetchPollShops(); // 決めた日の営業状態に切り替える
-    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    await loadPollShops(); // 決めた日の営業状態に切り替える
+    showPoll();
     showPollNotice();
     toast(date ? "日程を決定しました" : "日程の決定を取り消しました");
   } catch (e) {
@@ -1497,13 +1500,12 @@ async function loadPoll(id, { justCreated = false } = {}) {
   $("summary").textContent = "投票を読み込み中…";
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(id)}`);
-    const data = await fetchPollShops();
-    $("summary").textContent = `「${currentPoll.title}」の候補 ${data.results.length}店`;
-    showResults(data.results);
-    openCompare(data.results, { title: currentPoll.title, shared: true, poll: currentPoll });
+    // お店の情報を取れなくても、日程には答えられるように投票は開く
+    const loaded = await showChangedShops();
     // 比較表を閉じても投票に戻れるように
     showPollNotice();
-    if (justCreated) toast("投票ページを作りました。「LINEで送る」でみんなに送ってください");
+    if (!loaded) toast(SHOPS_FAILED);
+    else if (justCreated) toast("投票ページを作りました。「LINEで送る」でみんなに送ってください");
   } catch (e) {
     // 受け取った人が行き止まりにならないよう、次にすることを添える（B-080）
     $("summary").textContent = e.status === 404 ? `${e.message}。送ってくれた人に、リンクをもう一度送ってもらってください` : e.message;
@@ -1512,29 +1514,52 @@ async function loadPoll(id, { justCreated = false } = {}) {
 
 // 投票の店を取り直す。日程があれば、決定した日（なければいちばん都合がよい日）の営業状態で見る
 let pollShopIds = ""; // pollShops を取ったときの候補の店
+const SHOPS_FAILED = "お店の情報を取れませんでした。少し待って「更新」を押してください";
 async function fetchPollShops() {
   const ids = currentPoll.ids.join(",");
   const day = currentPoll.decidedDate ?? currentPoll.schedule?.find((d) => d.best)?.date ?? currentPoll.dates?.[0] ?? null;
+  const data = await api(`/api/search?ids=${encodeURIComponent(ids)}${day ? `&at=${encodeURIComponent(day)}` : ""}`);
+  if (currentPoll.ids.join(",") !== ids) return fetchPollShops(); // 待っている間に候補が変わった・別の投票を開いた
+  if (shopsFailed(data)) throw new Error(SHOPS_FAILED);
   compareAt = day;
-  const data = await api(`/api/search?ids=${encodeURIComponent(currentPoll.ids.join(","))}${day ? `&at=${encodeURIComponent(day)}` : ""}`);
   pollShops = data.results;
   pollShopIds = ids;
-  return data;
 }
 
-// 投票などの返事で候補の店が変わっていたら（ほかの人がおすすめを足した・外した）、店の情報も取り直す（B-073）。
-// 投票そのものは済んでいるので、取り直せなくても今ある情報で続ける
-async function syncPollShops() {
+// 取り直せなかったら、手元にある店のうち今も候補のものを使い続け、次の操作でまた取り直す（比較表が空にならないように）
+async function loadPollShops() {
+  try {
+    await fetchPollShops();
+    return true;
+  } catch {
+    pollShops = pollShops.filter((s) => currentPoll.ids.includes(s.id));
+    pollShopIds = "";
+    return false;
+  }
+}
+
+// 投票・回答などのあとの描き直し。まず今ある店の情報で出し、返事で候補の店が変わっていたら
+// （ほかの人がおすすめを足した・外した）、店の情報を取ってからもう一度出す（B-073）
+async function showPoll() {
+  const { id } = currentPoll;
+  const draw = () => {
+    openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    restorePlace();
+  };
+  pollShops = pollShops.filter((s) => currentPoll.ids.includes(s.id)); // 外された店はすぐ消す
+  draw();
   if (currentPoll.ids.join(",") === pollShopIds) return;
-  try { await fetchPollShops(); } catch { /* 次の操作か「更新」で取り直す */ }
+  // 待っている間に比較表を閉じた・別の表を開いたら、出し直さない
+  if (await loadPollShops() && $("compare").open && compareKind === "poll" && currentPoll.id === id) draw();
 }
 
 async function refreshPoll() {
   if (!currentPoll) return;
   try {
     currentPoll = await api(`/api/polls/${encodeURIComponent(currentPoll.id)}`);
-    await fetchPollShops();
+    const loaded = await loadPollShops();
     openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
+    if (!loaded) toast(SHOPS_FAILED);
   } catch (e) { toast(e.message); }
 }
 

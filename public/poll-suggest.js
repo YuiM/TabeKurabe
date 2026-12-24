@@ -31,6 +31,10 @@ export function suggestParams(word, center, at = null) {
   return p;
 }
 
+// ホットペッパーから取れなかったか（/api/search は、取れなくても 200 で results を空にして返す）。
+// 「見つからなかった」「候補が0店になった」と取り違えないように見る
+export const shopsFailed = (data) => Boolean(data.status?.some((s) => s.source === "hotpepper" && !s.ok));
+
 // 見せる店：ホットペッパーの店のうち、まだ候補にないもの。店名に言葉がすべて入る店を先に（店名で探す人のため）
 export function suggestList(results, poll, word) {
   const words = word.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
