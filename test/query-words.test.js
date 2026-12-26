@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "../public/query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember } from "../public/query-words.js";
 
 const pick = (r) => [r.keyword, r.filters, r.party, r.genre, r.words];
 
@@ -88,4 +88,23 @@ test("読み替えた条件の帯：外した・手で値を変えた条件は�
   // 上限を手で〜7,000円に変えたら、言葉から読んだ条件ではない
   assert.deepEqual(readConditionsStillOn(read, now({ budget_max: "7000", "filter:private_room": "on" })).map((r) => r.key), ["filter:private_room"]);
   assert.deepEqual(readConditionsStillOn(read, now({})), []);
+});
+
+test("最近の検索には、条件に読み替えた言葉も入れて残す（B-094）", () => {
+  const typed = { typed: "博多 子連れ 20人 4000円", rest: "博多" };
+  const now = { "filter:child": "on", party: "20", budget_max: "4000" };
+  const valueOf = (over = {}) => (key) => ({ ...now, ...over })[key] ?? "";
+  const saved = wordsToRemember("博多", typed, valueOf());
+  assert.equal(saved, "博多 子連れ 20人 4000円");
+  // 残した言葉で探し直すと、同じ条件になる
+  const again = readQueryWords(saved);
+  assert.deepEqual([again.keyword, again.filters, again.party, again.budgetMax], ["博多", ["child"], 20, 4000]);
+  // 読み替えた条件を外した・変えたあとは、残りの言葉だけ（押したときに外した条件が戻らないように）
+  assert.equal(wordsToRemember("博多", typed, valueOf({ "filter:child": "" })), "博多");
+  assert.equal(wordsToRemember("博多", typed, valueOf({ party: "10" })), "博多");
+  assert.equal(wordsToRemember("博多", typed, valueOf({ budget_max: "" })), "博多");
+  // 読み替えていない・別の言葉で探した・言葉がない（現在地だけ）
+  assert.equal(wordsToRemember("天神 女子会", null, valueOf()), "天神 女子会");
+  assert.equal(wordsToRemember("天神", typed, valueOf()), "天神");
+  assert.equal(wordsToRemember(null, typed, valueOf()), null);
 });

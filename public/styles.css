@@ -241,6 +241,8 @@ footer a { color: inherit; }
 .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; min-width: max(132px, 6em); max-width: max(200px, 9em); }
 .compare tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--soft) 50%, transparent); }
 .compare tbody th, .compare .corner { position: sticky; left: 0; background: var(--card); min-width: max(64px, 3em); width: max(64px, 3em); color: var(--muted); font-weight: 600; z-index: 1; font-size: .8rem; }
+/* PC 幅では見出しの列を広げ、「アクセ / ス」「平均予 / 算」と言葉の途中で折り返さない（B-096）。スマホは店の列を広く見せるため今のまま */
+@media (min-width: 701px) { .compare tbody th, .compare .corner { min-width: 7.5em; width: 7.5em; } }
 .compare thead th img { display: block; width: 100%; height: 72px; object-fit: cover; border-radius: 8px; margin-bottom: 6px; }
 .compare .shop-name { display: block; font-size: .95rem; }
 .compare .remove { margin-top: 4px; font-size: .75rem; border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 4px 0; }

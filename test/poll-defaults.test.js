@@ -13,6 +13,19 @@ test("日程の最初の値：いつを決めていなければ、3日以上先�
   assert.deepEqual(defaultPollDates({ today: "2027-01-29" }), ["2027-02-05T19:00", "2027-02-06T19:00"]);
 });
 
+test("日程の最初の値：年末年始（12/31〜1/3）にかかる週は飛ばす（B-093）", () => {
+  // 2027-01-01 は金曜。元日と 1/2 ではなく、次の週の金・土
+  assert.deepEqual(defaultPollDates({ today: "2026-12-26" }), ["2027-01-08T19:00", "2027-01-09T19:00"]);
+  assert.deepEqual(defaultPollDates({ today: "2026-12-26", lunch: true }), ["2027-01-08T12:00", "2027-01-09T12:00"]);
+  // 金曜が 12/30・土曜が 12/31 の年（2022）も、土曜だけがかかるので飛ばす
+  assert.deepEqual(defaultPollDates({ today: "2022-12-26" }), ["2023-01-06T19:00", "2023-01-07T19:00"]);
+  // 12/29・12/30 と 1/4 からは今までどおり（2023-12-29 は金曜、2019-01-04 は金曜）
+  assert.deepEqual(defaultPollDates({ today: "2023-12-25" }), ["2023-12-29T19:00", "2023-12-30T19:00"]);
+  assert.deepEqual(defaultPollDates({ today: "2018-12-31" }), ["2019-01-04T19:00", "2019-01-05T19:00"]);
+  // 自分で決めた日時はそのまま
+  assert.deepEqual(defaultPollDates({ today: "2026-12-26", at: "2027-01-02T19:00" }), ["2027-01-02T19:00"]);
+});
+
 test("日程の最初の値：ランチで探していれば 12:00", () => {
   assert.deepEqual(defaultPollDates({ today: "2026-12-14", lunch: true }), ["2026-12-18T12:00", "2026-12-19T12:00"]);
 });

@@ -3,7 +3,7 @@ import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
 import { pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "./poll-standing.js";
 import { canSuggest, suggestCenter, suggestParams, suggestList, shopsFailed } from "./poll-suggest.js";
-import { readQueryWords, dropWordFromTyped, readConditionsStillOn } from "./query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
@@ -19,7 +19,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v50";
+const APP_VERSION = "tabekurabe-v51";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1953,7 +1953,7 @@ async function search({ more = false, collapse = false } = {}) {
     currentParams = new URLSearchParams(params);
     currentParams.delete("page");
     hideStart();
-    rememberSearch(params.get("keyword"));
+    rememberSearch(wordsToRemember(params.get("keyword"), typedKeyword, conditionValue));
     // 再読み込みや共有で同じ検索を開けるよう、キーワードと条件を URL に残す（現在地は個人情報なので残さない。B-005）
     if (!new URLSearchParams(location.search).get("poll")) {
       const kw = params.get("keyword");
