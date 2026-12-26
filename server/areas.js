@@ -20,6 +20,10 @@ function pick(items, word) {
   return items.filter((i) => i.name.startsWith(word));
 }
 
+// 「天神駅」→「天神」。駅名のエリアがないとき（「横浜駅」「京都駅」はある）に、駅を外した地名で探し直すための語（B-092）。
+// 「駅」だけ・「A駅」のように短すぎるものは対象にしない
+const withoutStation = (word) => (word.endsWith("駅") && word.length >= 3 ? word.slice(0, -1) : null);
+
 export function createAreaResolver({ apiKey, fetch = globalThis.fetch, clock = () => Date.now() }) {
   const cache = new Map(); // 地名 → { area, expires }（エリアの一覧はほとんど変わらないので1日覚える）
 
@@ -42,9 +46,31 @@ export function createAreaResolver({ apiKey, fetch = globalThis.fetch, clock = (
         area = { param: "middle_area", codes: middle.slice(0, 5).map((m) => m.code), name: middle[0].name, pref: middle[0].large_area?.name ?? null };
       }
     }
+    const station = area ? null : withoutStation(word);
+    if (station) area = await findStationArea(station);
     if (cache.size > 500) cache.clear();
     cache.set(word, { area, expires: clock() + DAY });
     return area;
+  }
+
+  // 駅を外した地名は、名前が同じ中エリア・小エリアだけを使う（なければ、名前の最初の地名が同じ中エリア「品川･目黒･…」）。
+  // 大エリアは見ない：「東京駅」で東京都全体になってしまうため。「大阪」で始まるだけの「大阪市その他」なども使わない
+  async function findStationArea(name) {
+    const middle = await lookup("middle_area", name, { apiKey, fetch });
+    const same = (items) => items.filter((i) => i.name === name);
+    let param = "middle_area";
+    let shown = name;
+    let hits = same(middle);
+    if (!hits.length) {
+      hits = same(await lookup("small_area", name, { apiKey, fetch }));
+      if (hits.length) param = "small_area";
+      else {
+        hits = middle.filter((m) => m.name.split(/[・･]/)[0] === name);
+        shown = `${name}駅`; // 「東京・東京で 100店」ではなく「東京・東京駅で 100店」と出す（東京都全体と間違えないように）
+      }
+    }
+    if (!hits.length) return null;
+    return { param, codes: hits.slice(0, 5).map((h) => h.code), name: shown, pref: hits[0].large_area?.name ?? null };
   }
 
   // キーワードを語に分け、最初に見つかった地名を1つだけエリアにする（残りの語はキーワードのまま）

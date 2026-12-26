@@ -259,6 +259,51 @@ test("中エリアの名前が地名で始まるだけなら、同じ名前の�
   assert.deepEqual(body.area, { name: "西新", pref: "福岡" });
 });
 
+test("「天神駅」のように駅の付いた地名は、駅名のエリアがなければ駅を外した地名で探す（B-092）", async (t) => {
+  const large = [{ code: "Z011", name: "東京" }, { code: "Z023", name: "大阪" }];
+  const L = (name) => ({ large_area: { name } });
+  const middle = [
+    { code: "Y706", name: "天神", ...L("福岡") },
+    { code: "Y200", name: "横浜", ...L("神奈川") }, { code: "Y201", name: "横浜駅", ...L("神奈川") },
+    { code: "Y020", name: "品川･目黒･田町･浜松町･五反田", ...L("東京") },
+    { code: "Y099", name: "東京都その他", ...L("東京") }, { code: "Y399", name: "大阪市その他", ...L("大阪") },
+    { code: "Y710", name: "西新・姪浜・その他西エリア", ...L("福岡") },
+  ];
+  const small = [{ code: "X708", name: "西新", ...L("福岡") }, { code: "XA02", name: "西新宿", ...L("東京") }, { code: "X039", name: "東京タワー", ...L("東京") }];
+  const gourmet = [];
+  let areaDown = false;
+  const fakeFetch = async (url) => {
+    const u = new URL(url);
+    const kind = u.pathname.match(/(large|middle|small)_area/)?.[0];
+    if (kind) {
+      const word = u.searchParams.get("keyword");
+      if (areaDown && !word.endsWith("駅")) throw new Error("timeout");
+      const items = { large_area: large, middle_area: middle, small_area: small }[kind];
+      return Response.json({ results: { [kind]: items.filter((i) => i.name.includes(word)) } });
+    }
+    gourmet.push(u);
+    return Response.json({ results: { shop: [] } });
+  };
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const search = async (keyword) => {
+    const body = await (await fetch(`${app.base}/api/search?keyword=${encodeURIComponent(keyword)}`)).json();
+    const p = gourmet.at(-1).searchParams;
+    return { area: body.area?.name ?? null, code: p.get("large_area") ?? p.get("middle_area") ?? p.get("small_area"), keyword: p.get("keyword") };
+  };
+  // エリアの API が一時的に失敗したら「地名ではない」と覚えない
+  areaDown = true;
+  assert.deepEqual(await search("天神駅 宴会"), { area: null, code: null, keyword: "天神駅 宴会" });
+  areaDown = false;
+  assert.deepEqual(await search("天神駅 宴会"), { area: "天神", code: "Y706", keyword: "宴会" });
+  assert.deepEqual(await search("西新駅 宴会"), { area: "西新", code: "X708", keyword: "宴会" }, "同じ名前の小エリア");
+  assert.deepEqual(await search("品川駅 宴会"), { area: "品川駅", code: "Y020", keyword: "宴会" }, "最初の地名が同じ中エリア");
+  assert.deepEqual(await search("横浜駅 宴会"), { area: "横浜駅", code: "Y201", keyword: "宴会" }, "駅名のエリアがあればそれ");
+  // 都道府県全体や「その他」には広げない（今までどおり言葉で探す）
+  assert.deepEqual(await search("東京駅 個室"), { area: null, code: null, keyword: "東京駅 個室" });
+  assert.deepEqual(await search("大阪駅 宴会"), { area: null, code: null, keyword: "大阪駅 宴会" });
+});
+
 test("地名の判定に一時的に失敗したときは結果を覚えず、次の検索で判定し直す", async (t) => {
   let areaDown = true;
   const gourmet = [];

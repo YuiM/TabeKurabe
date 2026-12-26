@@ -12,11 +12,14 @@ description: 食べくらべを5人のペルソナ（docs/personas.md）にな�
 - `git checkout main && git pull --ff-only`（週次の改善では `weekly-improve` が作ったブランチの上で行う）
 - `docs/personas.md` と `docs/backlog.md`、前回の `docs/user-tests/` の記録を読む（前回の指摘が直ったかも見る）
 - サーバーを起動：`.claude/launch.json` の `tabekurabe` を preview_start（実データ。`.env` のキーを使う）
-  - **無人の定期実行では preview_start が断られる**（2026-12-12）。そのときは Bash のバックグラウンドで `node --env-file-if-exists=.env server/index.js` を起動し、アプリ内ブラウザの navigate で `http://127.0.0.1:3100/` を開く。終わったら TaskStop で止め、`lsof -i :3100 -sTCP:LISTEN` で空いたことを確かめる
+  - **無人の定期実行では preview_start が断られる**（2026-12-12）。そのときは Bash のバックグラウンドで `DB_FILE=<scratchpad>/tk/t.db node --env-file-if-exists=.env server/index.js` を起動し（`DB_FILE` を付けると手元の `data/` にテスト用の投票が残らない）、アプリ内ブラウザの navigate で `http://127.0.0.1:3100/` を開く。終わったら TaskStop で止め、`lsof -i :3100 -sTCP:LISTEN` で空いたことを確かめる
   - アプリ内ブラウザは `confirm()` に自動で「キャンセル」を返す（決定・削除が進まない）。決定を試すときは javascript_tool で `window.confirm = (m) => (msg = m, true)` にしてから押し、確認の文面も記録する
   - アプリ内ブラウザでは Service Worker が登録できず、コンソールに「An unknown error occurred when fetching the script」が出る。アプリの不具合ではない（Service Worker が関わる確認＝B-049 などはシミュレーターで）
   - 投票を受け取る側は、同じブラウザでは localStorage の `tabekurabe.voter`（と `tabekurabe.name`）を退避して消し、再読み込みすると別人になれる。終わったら戻す
   - 検索結果の件数・地名の正しさ・条件ごとの件数は、画面より `/api/search?keyword=…&filters=…`（`results` の件数と `address`）を node の fetch でまとめて見るほうが速い
+    - 検索は1分30回まで（地名の入力候補 `/api/areas` も同じ回数に入る）。超えると 429 で `results` がなく、**「0件」に見える**。応答の状態コードを必ず一緒に出し、1回に20語ほどで区切って1分あける（2026-12-26 に取り違えかけた）
+    - こだわり条件のキーは `/api/health` の `filters`（`child`・`free_drink`・`private_room` など）、並び順は `sort=budget_desc`。画面で並び順を選ぶときは、`hidden` の選択肢（Google の評価など）を選ばない
+  - 画面の幅は、ページを開く・読み直すたびに `innerWidth` を確かめる（外れて PC 幅に戻ることがある）
   - アプリ内ブラウザの `find` は1つの言葉の部分一致。「名前 / ○ / ここがいい」のようにまとめると0件になる（1回分のむだ）。ボタンをまとめて探すときは `read_page` の `filter: "interactive"` を1回
   - 手元のチェックアウトが別の作業中のときは、`git worktree add` で作った作業ツリーから起動してよい（`.env` はメインのチェックアウトへのシンボリックリンク。`git check-ignore .env` で無視されることを確かめる）
   - **前回「アプリ内ブラウザだけかも」と書いた現象は、次の通しで同じ操作を速く続けて（browser_batch で間を空けずに）再現を試す**。12-12b の「名前の直後の ○ が入らない」は、12-19 に続けて押すと再現し、アプリの不具合（B-071：返事を待たずに押した答えが上書きされる）だった
@@ -45,6 +48,8 @@ description: 食べくらべを5人のペルソナ（docs/personas.md）にな�
 
 - 土曜の週の振り返りでは「目指す姿の数値」の表も書く：検索 → 投票を送るまでのタップ数、幹事が決めるまでのタップ数（1位がそろうとき・同点のとき）、受け取った人の回答のタップ数、投票の完了率（投票の上の「N人中M人が回答」。全体の集計は B-075 ができたら `scripts/poll-stats.mjs`）、地名検索の件数と範囲外の件数、言葉の 0件（基準は 2026-12-12b、直近は 2026-12-19）
 - 地名の件数は毎回同じ言葉で測る：「西新 宴会」「天神 女子会」「博多＋子連れ・ランチ」「新宿＋飲み放題」「丸の内＋個室・高い順」（住所の区・町ごとの数を出す）
+- 固定の言葉だけだと、同じ所しか見えない。**毎週、言い方を変えた言葉も測る**：駅の付いた地名（「天神駅 宴会」「西新駅 宴会」「新宿駅 宴会」「東京駅 宴会」）、場面の言葉（その季節の「新年会」「歓送迎会」など）。固定の言葉と件数が大きく違えば、原因を調べる（2026-12-26：「新宿駅 宴会」15店・「新宿 宴会」100店以上で B-092 が見つかった）
+- **暦の境目を見る**：年末年始・大型連休・お盆・月末の前は、日程の最初の値と、その日の営業の表示を確かめる（検索 API は `at=2027-01-01T19:00` で日時を指定できる）
 
 ```markdown
 # ユーザーテスト YYYY-MM-DD

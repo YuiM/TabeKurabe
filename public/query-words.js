@@ -144,3 +144,25 @@ export function dropWordFromTyped(typed, word) {
 export function readConditionsStillOn(read, valueOf) {
   return read.filter(({ key, value }) => valueOf(key) === value);
 }
+
+// 「最近の検索」に残す言葉（B-094）。条件に移したあとの残り（「博多」）だけを残すと、開き直して押したときに
+// 子連れ・座敷・ランチが消えて別の検索になる。打った言葉のままなら、押したときにもう一度条件に読み替えられる。
+// 読み替えた条件をどれか外した・変えたあとは、押すと外した条件が戻ってしまうので、残りの言葉だけにする。
+// keyword：いまの検索の言葉、typed：{ typed: 打った言葉, rest: 残り }（なければ null）、valueOf(key)：条件のいまの値（こだわり条件は "on"）
+export function wordsToRemember(keyword, typed, valueOf) {
+  if (!keyword || typed?.rest !== keyword) return keyword;
+  const r = readQueryWords(typed.typed);
+  const same = r.keyword === keyword
+    && r.filters.every((f) => valueOf(`filter:${f}`) === "on")
+    && [["party", r.party], ["genre", r.genre], ["budget_min", r.budgetMin], ["budget_max", r.budgetMax]]
+      .every(([key, v]) => v == null || valueOf(key) === String(v));
+  return same ? typed.typed : keyword;
+}
+
+// URL から検索を戻したとき（再読み込み）に、打った言葉を思い出す（B-094）。URL には残りの言葉と条件しかないので、
+// いちばん新しい「最近の検索」が同じ検索（残りの言葉と条件が合う）なら、それを打った言葉とみなす。違えば null
+export function typedFromRecent(keyword, last, valueOf) {
+  if (!keyword || typeof last !== "string" || last === keyword) return null;
+  const typed = { typed: last, rest: keyword };
+  return wordsToRemember(keyword, typed, valueOf) === last ? typed : null;
+}

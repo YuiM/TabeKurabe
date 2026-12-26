@@ -31,7 +31,7 @@ CLAUDE.md・`docs/personas.md`・`docs/backlog.md` に照らして自分で決�
   アプリ内ブラウザもシミュレーターも `scale: 0.5`。browser_batch に screenshot を何枚も入れない。画面の読み取りは `find` か `get_page_text`（`max_chars` を付ける）
 - **出力を絞る**：テストと Semgrep は `npm run -s check`（成功なら3行）。`git push -q`、
   `gh pr checks N --watch >/dev/null; gh pr checks N | cut -f2 | sort | uniq -c`。長いログは `tail`・`grep` で必要な行だけ
-- **大きいファイルは丸ごと読まない**：`public/app.js`（約1500行）・`public/styles.css`（約430行）は `grep -n` で場所を探し、`sed -n 'A,Bp'` で前後だけ読む。
+- **大きいファイルは丸ごと読まない**：`public/app.js`（約2300行）・`public/styles.css`（約530行）は `grep -n` で場所を探し、`sed -n 'A,Bp'` で前後だけ読む。
   一度読んだ所は、直すまで読み直さない
 - **ccd_pr の get_status は PR を作った直後に1回だけ**（結び付いた PR が多く、1回の返事が長い）。CI は上の `gh pr checks` で見る
 - **テストする人を絞る**：1周で見るのは「試していないこと」と1〜2人。5人全員の通しは土曜の週の振り返りで行う
