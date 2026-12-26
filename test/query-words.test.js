@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember } from "../public/query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember, typedFromRecent } from "../public/query-words.js";
 
 const pick = (r) => [r.keyword, r.filters, r.party, r.genre, r.words];
 
@@ -107,4 +107,20 @@ test("最近の検索には、条件に読み替えた言葉も入れて残す�
   assert.equal(wordsToRemember("天神 女子会", null, valueOf()), "天神 女子会");
   assert.equal(wordsToRemember("天神", typed, valueOf()), "天神");
   assert.equal(wordsToRemember(null, typed, valueOf()), null);
+});
+
+test("再読み込みしたとき、同じ検索なら打った言葉を最近の検索から思い出す（B-094）", () => {
+  const valueOf = (now) => (key) => now[key] ?? "";
+  const on = { "filter:child": "on", "filter:lunch": "on" };
+  const last = "博多 子連れ ランチ";
+  const typed = typedFromRecent("博多", last, valueOf(on));
+  assert.deepEqual(typed, { typed: last, rest: "博多" });
+  // そのあと並べ替えて探しても、条件の抜けた「博多」にならない
+  assert.equal(wordsToRemember("博多", typed, valueOf(on)), last);
+  // 条件や地名が違う（共有されたリンクなど）・読み替えのない言葉・記録がない・壊れている
+  assert.equal(typedFromRecent("博多", last, valueOf({ "filter:child": "on" })), null);
+  assert.equal(typedFromRecent("天神", last, valueOf(on)), null);
+  assert.equal(typedFromRecent("博多", "博多", valueOf(on)), null);
+  assert.equal(typedFromRecent("博多", undefined, valueOf(on)), null);
+  assert.equal(typedFromRecent("博多", 5, valueOf(on)), null);
 });

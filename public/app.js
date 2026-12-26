@@ -3,7 +3,7 @@ import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
 import { pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "./poll-standing.js";
 import { canSuggest, suggestCenter, suggestParams, suggestList, shopsFailed } from "./poll-suggest.js";
-import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember } from "./query-words.js";
+import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember, typedFromRecent } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("search"), locateBtn = $("locate");
@@ -19,7 +19,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v51";
+const APP_VERSION = "tabekurabe-v52";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1943,7 +1943,7 @@ function renderReadWords() {
   ] : []));
 }
 
-async function search({ more = false, collapse = false } = {}) {
+async function search({ more = false, collapse = false, remember = true } = {}) {
   if (!more) moveWordsToConditions();
   const params = more ? new URLSearchParams(currentParams) : buildParams();
   if (!params.get("keyword") && !position && !anchor) { $("summary").textContent = "キーワードを入れるか「現在地」を選んでください"; return; }
@@ -1953,7 +1953,7 @@ async function search({ more = false, collapse = false } = {}) {
     currentParams = new URLSearchParams(params);
     currentParams.delete("page");
     hideStart();
-    rememberSearch(wordsToRemember(params.get("keyword"), typedKeyword, conditionValue));
+    if (remember) rememberSearch(wordsToRemember(params.get("keyword"), typedKeyword, conditionValue));
     // 再読み込みや共有で同じ検索を開けるよう、キーワードと条件を URL に残す（現在地は個人情報なので残さない。B-005）
     if (!new URLSearchParams(location.search).get("poll")) {
       const kw = params.get("keyword");
@@ -2250,7 +2250,12 @@ if (qs.get("poll")) ready.then(() => loadPoll(qs.get("poll")));
 else if (qs.get("ids")) ready.then(() => loadShared(qs.get("ids")));
 else if (qs.get("q")) {
   $("keyword").value = qs.get("q").slice(0, 100);
-  ready.then(() => { restoreSearchConditions(qs); search({ collapse: true }); });
+  ready.then(() => {
+    restoreSearchConditions(qs);
+    typedKeyword = typedFromRecent($("keyword").value.trim(), readJson(RECENT_KEY, [])?.[0], conditionValue);
+    // 再読み込み・共有のリンクで開いただけの検索は「最近の検索」に足さない（条件の抜けた「博多」が増えるため。B-094）
+    search({ collapse: true, remember: false });
+  });
 }
 
 // ホーム画面に追加して使えるように（PWA）。電波が弱いときも画面を開ける

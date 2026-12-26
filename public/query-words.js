@@ -158,3 +158,11 @@ export function wordsToRemember(keyword, typed, valueOf) {
       .every(([key, v]) => v == null || valueOf(key) === String(v));
   return same ? typed.typed : keyword;
 }
+
+// URL から検索を戻したとき（再読み込み）に、打った言葉を思い出す（B-094）。URL には残りの言葉と条件しかないので、
+// いちばん新しい「最近の検索」が同じ検索（残りの言葉と条件が合う）なら、それを打った言葉とみなす。違えば null
+export function typedFromRecent(keyword, last, valueOf) {
+  if (!keyword || typeof last !== "string" || last === keyword) return null;
+  const typed = { typed: last, rest: keyword };
+  return wordsToRemember(keyword, typed, valueOf) === last ? typed : null;
+}
