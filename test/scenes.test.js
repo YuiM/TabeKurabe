@@ -13,7 +13,7 @@ test("場面の言葉を分ける：地名とほかの言葉は残す。「女�
 const shop = (n, over = {}) => ({ id: `J00000000${n}`, name: `店${n}`, lat: "33.59", lng: `130.4${n}`, open: "月～日: 17:00～23:00", ...over });
 
 // 「新年会」が紹介文にある店は named、言葉を外して探すと wide を返す偽のホットペッパー
-async function start({ named = [], wide = [], namedTotal, wideTotal, wideDown = false }) {
+async function start({ named = [], wide = [], namedTotal, wideTotal, wideDown = false, namedDown = false }) {
   const calls = [];
   const server = createApp({ hotpepperKey: "hkey", logger: { error() {} }, clock: () => Date.parse("2027-01-06T12:00:00+09:00"), fetch: async (url) => {
     const u = new URL(url);
@@ -22,7 +22,9 @@ async function start({ named = [], wide = [], namedTotal, wideTotal, wideDown = 
       return Response.json({ results: hit ? { middle_area: [{ code: "Y706", name: "天神", large_area: { name: "福岡" } }] } : {} });
     }
     calls.push(u.searchParams);
-    if (/新年会/.test(u.searchParams.get("keyword") ?? "")) return Response.json({ results: { shop: named, results_available: namedTotal ?? named.length } });
+    const isNamed = /新年会/.test(u.searchParams.get("keyword") ?? "");
+    if (isNamed && namedDown) return new Response("err", { status: 500 });
+    if (isNamed) return Response.json({ results: { shop: named, results_available: namedTotal ?? named.length } });
     if (wideDown) return new Response("err", { status: 500 });
     return Response.json({ results: { shop: wide, results_available: wideTotal ?? wide.length } });
   } });
@@ -89,4 +91,11 @@ test("宴会のできる店だけ取れなかったとき：言葉のある店�
   const b = await app.get({ keyword: "天神 新年会" });
   assert.deepEqual(names(b), ["店1"]);
   assert.equal(b.status[0].ok, false);
+});
+
+test("言葉のある店だけ取れなかったとき：「0店」と言い切らず、取れなかったと伝えて宴会のできる店を出す（B-100）", async (t) => {
+  const app = await start({ namedDown: true, wide: [shop(2)] });
+  t.after(app.close);
+  const b = await app.get({ keyword: "天神 新年会" });
+  assert.deepEqual([names(b), b.scene.named, b.status[0].ok], [["店2"], null, false]);
 });

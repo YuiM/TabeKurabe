@@ -234,7 +234,7 @@ export function createApp({
   }
 
   // 場面の言葉（「新年会」など）で探したとき：言葉のある店を先に、そのあとに同じ地名・条件で宴会のできる店を続ける（B-100）。
-  // scene：{ words, named＝言葉のある店の数, party＝続けた店の収容人数 }。広げなかったときは null
+  // scene：{ words, named＝言葉のある店の数（取れなかったときは null）, party＝続けた店の収容人数 }。広げなかったときは null
   async function searchWithScene(input) {
     const scene = input.ids.length ? null : splitScene(input.keyword);
     if (!scene || !(await canWiden(input, scene))) return { ...(await search(input)), scene: null };
@@ -252,7 +252,7 @@ export function createApp({
       // どちらかで取れなかった情報源は、取れなかったと伝える
       status: wide.status.map((s, i) => (s.ok ? named.status[i] : s)),
       results: input.page === 1 ? [...named.results, ...others] : others,
-      scene: { words: scene.words, named: named.results.length, party },
+      scene: { words: scene.words, named: named.status.every((s) => s.ok) ? named.results.length : null, party },
     };
   }
 

@@ -19,7 +19,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v53";
+const APP_VERSION = "tabekurabe-v54";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1733,13 +1733,15 @@ function showResults(results, { append = false } = {}) {
 }
 
 // 場面の言葉で探したとき（B-100）：言葉のある店と、続けて出している宴会のできる店の境に見出しを入れる
+// named が null（言葉のある店を取れなかった）のときは、「ありません」と言い切らない（失敗は上のお知らせに出る）
 function showSceneHeads({ words, named, party }) {
   const word = words.map((w) => `「${w}」`).join("");
   const cards = $("results").children;
-  if (cards.length <= named) return; // 続けて出した店がない
+  const from = named ?? 0;
+  if (cards.length <= from) return; // 続けて出した店がない
   const head = (title, note) => el("li", { className: "scene-head" }, el("h2", { textContent: title }), note && el("p", { textContent: note }));
-  cards[named].before(head(`${named ? "ほかの、" : ""}${party}人以上で宴会できるお店`,
-    named ? null : `紹介文に${word}があるお店はありません`));
+  cards[from].before(head(`${named ? "ほかの、" : ""}${party}人以上で宴会できるお店`,
+    named !== 0 ? null : `紹介文に${word}があるお店はありません`));
   if (named) cards[0].before(head(`紹介文に${word}があるお店（${named}店）`));
 }
 
