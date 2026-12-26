@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lunchStatus, openStatus, parseHours } from "../server/hours.js";
+import { lunchStatus, newYearCheck, openStatus, parseHours } from "../server/hours.js";
 
 // 2026-12-01 は火曜日。時刻は日本時間で指定する
 const at = (s) => Date.parse(`${s}+09:00`);
@@ -67,4 +67,32 @@ test("ランチの営業：その日に昼（11:00〜14:00）を開けている�
   assert.equal(lunchStatus("月～日: 18:00～翌5:00", "", at("2026-12-12T12:00:00")).open, false);
   // 読めない
   assert.equal(lunchStatus("", "", at("2026-12-12T12:00:00")), null);
+});
+
+test("年末年始：定休日の文が年末年始に触れている店は「営業時間内」と言わず、店に確かめてもらう（B-095）", () => {
+  const OPEN = "月～日、祝日、祝前日: 17:00～23:00";
+  const at19 = (day, close, opt = { future: true }) => openStatus(OPEN, close, at(`${day}T19:00:00`), opt);
+  const CLOSE = "年中無休 (※12/31、1/1、1/2は休み)";
+  assert.deepEqual(at19("2027-01-01", CLOSE), { state: "check", label: "年末年始は店に確認", today: "17:00〜23:00", note: CLOSE });
+  // 日時を指定しない（今日が大晦日）ときも、これから開く時間でも同じ
+  assert.equal(at19("2026-12-31", CLOSE, {}).state, "check");
+  assert.equal(openStatus(OPEN, CLOSE, at("2026-12-31T12:00:00")).state, "check");
+  // 12/29〜1/4 だけ
+  assert.deepEqual(["2026-12-28", "2026-12-29", "2027-01-04", "2027-01-05"].map((d) => at19(d, CLOSE).state), ["open", "check", "check", "open"]);
+  // 年末年始に触れていない店・もう閉まっている時間は今までどおり
+  for (const c of ["", "無", "年中無休", "日曜日", null, undefined]) assert.equal(at19("2027-01-01", c).state, "open", String(c));
+  assert.equal(openStatus(OPEN, CLOSE, at("2027-01-01T23:30:00"), { future: true }).state, "ended");
+  // ふだんの定休日はそのまま（2027-01-01 は金曜）
+  assert.equal(openStatus("月～木: 17:00～23:00", "金、年末年始", at("2027-01-01T19:00:00"), { future: true }).label, "定休日");
+  // ランチも「ランチ 11:30〜」と言わない
+  assert.equal(lunchStatus("11:30～15:00", "元日休業", at("2027-01-01T12:00:00"), { future: true }), null);
+  assert.equal(lunchStatus("11:30～15:00", "無", at("2027-01-01T12:00:00"), { future: true }).open, true);
+});
+
+test("年末年始の書き方（2026-12-27 の実データ）を読む・ほかの日付と取り違えない（B-095）", () => {
+  const day = new Date("2027-01-01T00:00:00Z");
+  for (const c of ["2027年1月1日（金）休業", "元旦のみ休業", "１２月３１日、１月１日", "12/31~1/3", "12月31.1月1日", "無休（但し、1／1及び法定点検日は除く）",
+    "12月30・31日　定休日", "なし／年始休みあり", "不定休(大晦日、元旦のみ定休)", "無年末年始の営業日はお問い合わせ下さい。", "お盆休み/正月休みなど",
+    "年末年始以外は休まず営業", "年末年始は休業、GWは休まず営業", "年末年始も休まず営業（1/1は休み）"]) assert.equal(newYearCheck(c, day), true, c);
+  for (const c of ["年末年始、お盆・その他、休まず営業中", "年中無休（GW・お盆・年末年始も休まず営業）", "11/1、11/3", "11月1日 店舗点検", "1/10、1/17", "2月12日", "臨時休業あり", "新年会・忘年会のご予約はお早めに"]) assert.equal(newYearCheck(c, day), false, c);
 });

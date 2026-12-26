@@ -126,7 +126,7 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 /* ---- 営業状態 ---- */
 .status { display: inline-block; font-weight: 700; font-size: .8rem; padding: 1px 8px; border-radius: 6px; white-space: nowrap; }
 .status.open { color: #fff; background: var(--open); }
-.status.later { color: var(--later-ink); background: var(--later-bg); }
+.status.later, .status.check { color: var(--later-ink); background: var(--later-bg); }
 .status.ended, .status.closed { color: var(--muted); background: var(--soft); }
 @media (prefers-color-scheme: dark) { .status.open { color: #052e12; } }
 
@@ -169,6 +169,12 @@ a.tabelog { color: var(--tabelog); } a.ikyu { color: var(--ikyu); }
 .skeleton .body span:nth-child(2) { width: 50%; }
 .skeleton .body span:nth-child(3) { width: 85%; }
 @keyframes pulse { 50% { opacity: .45; } }
+
+/* 場面の言葉で探したときの見出し（B-100）：言葉のある店と、ほかの宴会できる店の境 */
+.scene-head { grid-column: 1 / -1; padding: 4px 0 6px; border-bottom: 2px solid var(--ai); }
+.scene-head:not(:first-child) { margin-top: 12px; }
+.scene-head h2 { margin: 0; font-size: 1rem; line-height: 1.4; }
+.scene-head p { margin: 2px 0 0; color: var(--muted); font-size: .85rem; }
 
 /* 0件 */
 .empty { text-align: center; padding: 28px 16px; background: var(--card); border: 1px dashed var(--line); border-radius: var(--radius); }
