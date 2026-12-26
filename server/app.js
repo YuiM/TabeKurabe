@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { searchHotpepper, FILTERS, GENRES, SHOP_ID, PAGE_SIZE } from "./sources/hotpepper.js";
 import { createAreaResolver, createAreaSuggester } from "./areas.js";
 import { lunchStatus, openStatus } from "./hours.js";
+import { splitScene, SCENE_PARTY } from "./scenes.js";
 import { searchGoogle } from "./sources/google.js";
 import { demoHotpepper, demoGoogle } from "./demo.js";
 import { mergeResults, sortResults } from "./merge.js";
@@ -159,7 +160,7 @@ export function createApp({
     const variants = relaxVariants(q, words);
     const counts = await Promise.all(variants.map(async ({ key, query }) => {
       try {
-        const r = await search(query);
+        const r = await searchWithScene(query);
         // 取れなかった情報源があるときは件数が当てにならないので出さない
         if (!r.status.every((s) => s.ok)) return null;
         return { key, count: r.results.length, more: r.hasMore };
@@ -232,6 +233,37 @@ export function createApp({
     }
   }
 
+  // 場面の言葉（「新年会」など）で探したとき：言葉のある店を先に、そのあとに同じ地名・条件で宴会のできる店を続ける（B-100）。
+  // scene：{ words, named＝言葉のある店の数（取れなかったときは null）, party＝続けた店の収容人数 }。広げなかったときは null
+  async function searchWithScene(input) {
+    const scene = input.ids.length ? null : splitScene(input.keyword);
+    if (!scene || !(await canWiden(input, scene))) return { ...(await search(input)), scene: null };
+    const party = input.party ?? SCENE_PARTY;
+    const [named, wide] = await Promise.all([
+      search({ ...input, page: 1 }),
+      search({ ...input, keyword: scene.rest, party }),
+    ]);
+    // 言葉のある店だけで1ページに収まらないほどあれば、広げなくてよい
+    if (named.hasMore) return { ...(input.page === 1 ? named : await search(input)), scene: null };
+    const seen = new Set(named.results.map((r) => r.key));
+    const others = wide.results.filter((r) => !seen.has(r.key));
+    return {
+      ...wide,
+      // どちらかで取れなかった情報源は、取れなかったと伝える
+      status: wide.status.map((s, i) => (s.ok ? named.status[i] : s)),
+      results: input.page === 1 ? [...named.results, ...others] : others,
+      scene: { words: scene.words, named: named.status.every((s) => s.ok) ? named.results.length : null, party },
+    };
+  }
+
+  // 地名か現在地が決まっているときだけ広げる（言葉を外すと全国の店になってしまうため）
+  async function canWiden(input, scene) {
+    if (input.lat !== null) return true;
+    if (!scene.rest) return false;
+    if (!resolveArea) return true; // デモ
+    return Boolean((await resolveArea(input.keyword)).area);
+  }
+
   // 受け取った人が足す店は、実在するか確かめる（形だけ正しい ID を入れると、画面に出ない候補が6店の枠を埋めてしまうため。B-073）
   async function requireShop(id) {
     if (typeof id !== "string" || !SHOP_ID.test(id)) throw new HttpError(400, "shopId が不正です");
@@ -263,7 +295,7 @@ export function createApp({
       const { query, error } = parseQuery(url.searchParams);
       if (error) throw new HttpError(400, error);
       limit(limits.search, req);
-      return search(query);
+      return searchWithScene(query);
     }
     if (p === "/api/search/relax") {
       allow("GET", "HEAD");

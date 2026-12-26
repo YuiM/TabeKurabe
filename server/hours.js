@@ -79,6 +79,22 @@ function closedDays(closeText) {
   return parseDays(t.replace(/曜日?/g, "").replace(/ /g, "、"));
 }
 
+// 年末年始（12/29〜1/4）に、定休日の文が年末年始に触れているか（B-095）。
+// 「年中無休（※12/31、1/1は休み）」「元日休業」「年末年始は店舗にお問い合わせください」など書き方がまちまちで、
+// 去年の日付のままの店もあるので、どの日が休みかは読み切らない。触れていれば「営業時間内」と言わず、店に確かめてもらう
+const NEW_YEAR_WORDS = /年末|年始|正月|元日|元旦|大晦日|(?<!\d)12\s*[/月]\s*(29|30|31)|(?<!\d)0?1\s*[/月]\s*0?[1-4](?!\d)/;
+// 「年末年始も休まず営業」は休みではない。間に別の休み（定休・店休日・休館・休ませて）や、「以外」「まで」「から」などの
+// 区切りがあれば、「休まず」は年末年始のことではないかもしれないので除かない（「年末年始は定休、GWは休まず営業」）
+const OPEN_ALL_YEAR = /(年末年始|年末|年始|正月)(?:(?!以外|除|のぞ|のみ|だけ|まで|から|休(?!まず))[^。\n]){0,20}?休まず/g;
+const isNewYearSeason = (jst) => {
+  const m = jst.getUTCMonth() + 1, d = jst.getUTCDate();
+  return (m === 12 && d >= 29) || (m === 1 && d <= 4);
+};
+export function newYearCheck(closeText, jstDate) {
+  if (!isNewYearSeason(jstDate)) return false;
+  return NEW_YEAR_WORDS.test(String(closeText ?? "").normalize("NFKC").replace(OPEN_ALL_YEAR, " "));
+}
+
 // その日の営業時間帯。祝日なら「祝日」の指定、翌日が祝日なら「祝前日」の指定を曜日より優先する
 function rangesOn(schedule, jstDate) {
   if (schedule.has(HOLIDAY) && isHolidayJst(jstDate)) return schedule.get(HOLIDAY);
@@ -86,9 +102,19 @@ function rangesOn(schedule, jstDate) {
   return schedule.get(jstDate.getUTCDay()) ?? [];
 }
 
-// state: open（営業中）/ later（今日このあと開く）/ ended（今日は終了）/ closed（今日は休み）/ unknown
+// state: open（営業中）/ later（今日このあと開く）/ ended（今日は終了）/ closed（今日は休み）/ unknown /
+//   check（ふだんなら開いているが、年末年始の休みがあるかもしれない。note＝店が書いた定休日の文）
 // future: 日時を指定して調べるとき（「営業中」「本日」ではなく「営業時間内」「定休日」「営業時間外」と言う）
 export function openStatus(openText, closeText, now = Date.now(), { future = false } = {}) {
+  const usual = usualStatus(openText, closeText, now, future);
+  if ((usual.state === "open" || usual.state === "later") && newYearCheck(closeText, new Date(now + JST))) {
+    return { state: "check", label: "年末年始は店に確認", today: usual.today, note: String(closeText).trim() };
+  }
+  return usual;
+}
+
+// 曜日・祝日の営業時間だけで見た状態
+function usualStatus(openText, closeText, now, future) {
   const schedule = parseHours(openText);
   if (!schedule) return { state: "unknown", label: null, today: null };
   const jst = new Date(now + JST);
@@ -122,6 +148,7 @@ export function lunchStatus(openText, closeText, now = Date.now(), { future = fa
   const jst = new Date(now + JST);
   const ranges = rangesOn(schedule, jst).filter(([s, e]) => s < LUNCH_TO && e > LUNCH_FROM);
   if (ranges.length) {
+    if (newYearCheck(closeText, jst)) return null; // 年末年始の休みがあるかもしれないので「ランチ 11:30〜」と言わない（B-095）
     const text = ranges.map(([s, e]) => `${fmt(s)}〜${fmt(e)}`).join(" / ");
     // 夜まで通しで開けている店（11:00〜23:00 など）は、閉店の時刻より「何時から昼に入れるか」が知りたい
     const [s, e] = ranges[0];

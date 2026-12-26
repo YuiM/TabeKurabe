@@ -19,7 +19,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v52";
+const APP_VERSION = "tabekurabe-v54";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -373,6 +373,8 @@ function card(shop) {
     el("div", { className: "body" },
       el("h2", { textContent: shop.name }),
       el("p", { className: "facts" }, facts),
+      // 年末年始の休みがあるかもしれない店は、店が書いた文をそのまま見せる（B-095）
+      shop.hours?.note && el("p", { className: "meta", textContent: `定休日：${shop.hours.note.replace(/^[■◆・\s]*【?定休日】?[:：\s]*(?=.)/, "")}` }),
       el("p", { className: "meta", textContent: [shop.genre, where].filter(Boolean).join("・") }),
       hp?.features && featureTags(hp.features),
       hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
@@ -582,7 +584,7 @@ function emptyState() {
 // ---- 比較表 ----
 const yn = (v) => (v === true ? "○" : v === false ? "×" : "—");
 const ROWS = [
-  [() => (compareAt ? `${fmtDate(compareAt)}の営業` : "今日の営業"), (s) => s.hours?.label ? `${s.hours.label}${s.hours.today && s.hours.today !== "休み" ? `（${s.hours.today}）` : ""}` : null],
+  [() => (compareAt ? `${fmtDate(compareAt)}の営業` : "今日の営業"), (s) => s.hours?.label ? `${s.hours.label}${s.hours.today && s.hours.today !== "休み" ? `（${s.hours.state === "check" ? "ふだんは " : ""}${s.hours.today}）` : ""}` : null],
   ["距離", (s) => distanceText(s.distance)],
   ["アクセス", (s) => s.hotpepper?.access],
   ["予算", (s) => s.hotpepper?.budget ?? s.google?.price],
@@ -1730,6 +1732,19 @@ function showResults(results, { append = false } = {}) {
   if (view === "map") renderMap();
 }
 
+// 場面の言葉で探したとき（B-100）：言葉のある店と、続けて出している宴会のできる店の境に見出しを入れる
+// named が null（言葉のある店を取れなかった）のときは、「ありません」と言い切らない（失敗は上のお知らせに出る）
+function showSceneHeads({ words, named, party }) {
+  const word = words.map((w) => `「${w}」`).join("");
+  const cards = $("results").children;
+  const from = named ?? 0;
+  if (cards.length <= from) return; // 続けて出した店がない
+  const head = (title, note) => el("li", { className: "scene-head" }, el("h2", { textContent: title }), note && el("p", { textContent: note }));
+  cards[from].before(head(`${named ? "ほかの、" : ""}${party}人以上で宴会できるお店`,
+    named !== 0 ? null : `紹介文に${word}があるお店はありません`));
+  if (named) cards[0].before(head(`紹介文に${word}があるお店（${named}店）`));
+}
+
 function setView(next) {
   view = next;
   for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
@@ -1979,6 +1994,7 @@ async function search({ more = false, collapse = false, remember = true } = {}) 
     $("notice").textContent = notes.join(" / ");
     // 「近くの似たお店」では、元の店そのものは出さない
     showResults(anchor ? data.results.filter((r) => r.key !== anchor.key) : data.results, { append: more });
+    if (!more && data.scene) showSceneHeads(data.scene);
     if (!lastResults.length) $("results").replaceChildren(emptyState());
     if (!more && !data.hasMore && lastResults.length < RELAX_FEW && canRelax()) showRelax(params, seq, lastResults.length);
     $("summary").textContent = summaryText(data, lastResults.length);
