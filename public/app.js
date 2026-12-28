@@ -1,6 +1,7 @@
 import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
 import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
+import { NEED_GROUPS, needsText, summarizeNeeds, needsShopMessage } from "./poll-needs.js";
 import { pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "./poll-standing.js";
 import { canSuggest, suggestCenter, suggestParams, suggestList, shopsFailed } from "./poll-suggest.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember, typedFromRecent } from "./query-words.js";
@@ -19,7 +20,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v54";
+const APP_VERSION = "tabekurabe-v55";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -782,7 +783,7 @@ function pollMessage(poll) {
   const decision = decisionText(poll);
   if (!decision) {
     const ask = poll.dates?.length ? "どのお店がいいか投票し、日程に ○△× で答えてください" : "どのお店がいいか投票してください";
-    return [`【${poll.title}】`, ask, poll.deadline && `回答のしめきり：${fmtDay(poll.deadline)}`, location.href].filter(Boolean).join("\n");
+    return [`【${poll.title}】`, ask, poll.canTellNeeds && "食べられない物がある人は、同じページで幹事に伝えられます", poll.deadline && `回答のしめきり：${fmtDay(poll.deadline)}`, location.href].filter(Boolean).join("\n");
   }
   const shop = decision.chosen;
   return [
@@ -1005,10 +1006,17 @@ async function decideAll(poll, standing) {
     if (body.date) await loadPollShops(); // 決めた日の営業状態に切り替える
     showPoll();
     showPollNotice();
+    showAnnounce();
     toast("決定しました。「LINEで案内」でみんなに知らせましょう");
   } catch (e) {
     toast(e.message);
   }
+}
+
+// 決めたあと、次に押す「LINEで案内」を見える所に出す（B-103）
+function showAnnounce() {
+  $("compare").scrollTop = 0;
+  $("line-share").focus({ preventScroll: true });
 }
 
 async function copyPollMessage(poll) {
@@ -1025,7 +1033,8 @@ function renderVoter(poll) {
     $("decided").replaceChildren(...[el("span", { textContent: decision.text }),
       canCalendar && el("button", { type: "button", className: "chip", textContent: "📅 カレンダーに追加", onclick: () => downloadIcs(poll, decision.chosen) }),
       decision.chosen && el("button", { type: "button", className: "chip", textContent: "💴 割り勘", onclick: () => openSplit(poll) }),
-      el("button", { type: "button", className: "chip", textContent: "📋 案内文をコピー", onclick: () => copyPollMessage(poll) })].filter(Boolean));
+      el("button", { type: "button", className: "chip", textContent: "📋 案内文をコピー", onclick: () => copyPollMessage(poll) }),
+      needsButton(poll)].filter(Boolean));
   }
   renderSchedule(poll);
   renderPollPlan(poll);
@@ -1123,6 +1132,7 @@ async function decideShop(poll, shopId) {
     currentPoll = await api(`/api/polls/${encodeURIComponent(poll.id)}/decision`, { method: "PUT", body: { voter: voterToken, shopId } });
     showPoll();
     showPollNotice();
+    if (shopId && (!currentPoll.dates?.length || currentPoll.decidedDate)) showAnnounce();
     toast(shopId ? "お店を決定しました。投票は締め切られます" : "決定を取り消しました");
   } catch (e) {
     toast(e.message);
@@ -1150,6 +1160,7 @@ function renderPollExtras(poll) {
     box.replaceChildren(el("button", { type: "button", className: "chip", textContent: `＋ 候補の${extra.length}店を投票に追加`,
       title: extra.map((s) => s.name).join("、"), onclick: () => addShops(poll, extra) }));
   }
+  renderNeeds(poll);
   renderSuggest(poll);
   $("comments").hidden = !poll;
   if (!poll) return;
@@ -1157,7 +1168,7 @@ function renderPollExtras(poll) {
   $("to-comments").textContent = `💬 ひとこと（${poll.comments.length}）`;
   $("comment-list").replaceChildren(...(poll.comments.length
     ? poll.comments.map((c) => el("li", { className: c.me ? "mine" : "" }, el("strong", { textContent: c.name }), c.text))
-    : [el("li", { className: "empty", textContent: "苦手な食べ物や遅れる連絡などを、みんなに伝えられます" })]));
+    : [el("li", { className: "empty", textContent: "遅れる連絡などを、みんなに伝えられます" })]));
   const mine = poll.comments.find((c) => c.me);
   if (document.activeElement !== $("comment-text")) $("comment-text").value = mine?.text ?? "";
 }
@@ -1182,6 +1193,99 @@ async function showChangedShops() {
   $("summary").textContent = `「${currentPoll.title}」の候補 ${currentPoll.ids.length}店`;
   openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
   return loaded;
+}
+
+// ---- 食べられない物（アレルギー・苦手）を幹事に伝える・幹事がまとめて見る（B-098） ----
+// 欄を開いている間は、投票や「更新」で描き直しても、選びかけの札を消さない。別の投票を開いたら忘れる
+let needsForm = { pollId: null, open: false };
+const needsInputs = () => [...$("needs-tags").querySelectorAll("input")];
+$("needs-tags").replaceChildren(...NEED_GROUPS.map((g) => el("fieldset", {}, el("legend", { textContent: g.title }),
+  el("div", { className: "needs-grid" }, g.tags.map((t) => el("label", {}, el("input", { type: "checkbox", value: t.key }), el("span", { textContent: t.label })))))));
+
+function renderNeeds(poll) {
+  const ok = Boolean(poll?.canTellNeeds);
+  if (!ok || needsForm.pollId !== poll.id) needsForm = { pollId: poll?.id ?? null, open: false };
+  $("needs").hidden = !ok;
+  if (!ok) return;
+  const mine = poll.myNeeds;
+  renderNeedsSummary(poll);
+  $("needs-mine").hidden = !mine || needsForm.open;
+  $("needs-mine").replaceChildren(el("strong", { textContent: poll.isOwner ? "あなたの分" : "幹事に伝えた内容" }), needsText(mine));
+  $("needs-open").hidden = needsForm.open;
+  $("needs-open").setAttribute("aria-expanded", String(needsForm.open));
+  $("needs-open").textContent = mine ? "食べられない物を直す" : poll.isOwner ? "＋ あなたの食べられない物を入れる" : "＋ 食べられない物を幹事に伝える";
+  $("needs-form").hidden = !needsForm.open;
+  $("needs-save").textContent = poll.isOwner ? "保存" : "伝える";
+  const until = new Date(poll.expiresAt).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric", timeZone: "Asia/Tokyo" });
+  $("needs-note").textContent = poll.isOwner ? "ほかの人には見えません" : `名前と内容は幹事にだけ見えます（${until}まで）。アレルギーは、当日お店の人にも伝えてください`;
+}
+
+// 幹事のまとめ：何が何人か・だれか。決まったあとの「お店に伝える文」は、上の決定の帯に出す
+function renderNeedsSummary(poll) {
+  const box = $("needs-summary");
+  box.hidden = !poll.needs?.length;
+  if (box.hidden) return;
+  const { people, groups, others } = summarizeNeeds(poll.needs);
+  // 名前は1人ずつかたまりにし、「けんたろ / う」のように途中で折り返さない
+  const who = (names) => el("span", { className: "needs-who" }, names.map((n) => el("span", { textContent: n })));
+  box.replaceChildren(...[
+    el("h3", { textContent: `食べられない物（${people}人）` }),
+    ...groups.flatMap((g) => [el("h4", { textContent: g.title }), el("ul", {}, g.items.map((t) => el("li", {},
+      el("strong", { textContent: t.label }), el("span", { className: "needs-count", textContent: `${t.names.length}人` }), who(t.names))))]),
+    ...(others.length ? [el("h4", { textContent: "そのほか" }), el("ul", {}, others.map((o) => el("li", { className: "free" }, el("strong", { textContent: o.text }), who([o.name]))))] : []),
+    el("p", { className: "hint", textContent: "あなたにだけ見えます。対応できるかは、予約のときにお店に確かめてください" }),
+    !decisionText(poll) && needsButton(poll),
+  ].filter(Boolean));
+}
+
+// お店に伝える文（人数と内容だけ。名前は入れない）。みんなに送る「LINEで案内」には、健康に関わるので入れない
+const needsButton = (poll) => (poll.needs?.length
+  ? el("button", { type: "button", className: "chip", textContent: "📋 お店に伝える文をコピー", onclick: () => copyNeeds(poll) }) : null);
+
+async function copyNeeds(poll) {
+  const text = needsShopMessage(poll.needs, { when: poll.decidedDate && fmtDate(poll.decidedDate) });
+  try { await navigator.clipboard.writeText(text); toast("お店に伝える文をコピーしました（名前は入れていません）"); } catch { toast(text); }
+}
+
+function openNeeds() {
+  const mine = currentPoll.myNeeds;
+  for (const i of needsInputs()) i.checked = Boolean(mine?.tags.includes(i.value));
+  $("needs-other").value = mine?.other ?? "";
+  needsForm.open = true;
+  renderNeeds(currentPoll);
+  needsInputs()[0].focus();
+}
+
+function closeNeeds() {
+  needsForm.open = false;
+  renderNeeds(currentPoll);
+  $("needs-open").focus();
+}
+
+async function sendNeeds(ev) {
+  ev.preventDefault();
+  const poll = currentPoll;
+  if (!poll || $("needs-save").disabled) return;
+  const tags = needsInputs().filter((i) => i.checked).map((i) => i.value);
+  const other = $("needs-other").value.trim();
+  const empty = !tags.length && !other;
+  if (empty && !poll.myNeeds) return toast("食べられない物を選ぶか、書いてください");
+  const name = $("voter-name").value.trim();
+  if (!empty && !name) { $("voter-name").focus(); return toast("先に名前を入れてください。選んだものは残っています"); }
+  if (name) storage.set(NAME_KEY, name);
+  $("needs-save").disabled = true; // 続けて押しても1回だけ送る
+  try {
+    const next = await api(`/api/polls/${encodeURIComponent(poll.id)}/needs`, { method: "PUT", body: { voter: voterToken, name, tags, other } });
+    if (currentPoll?.id !== poll.id) return; // 待っている間に別の投票を開いた
+    currentPoll = next;
+    closeNeeds();
+    showPoll();
+    toast(empty ? "食べられない物を消しました" : next.isOwner ? "食べられない物を保存しました" : "食べられない物を幹事に伝えました");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    $("needs-save").disabled = false;
+  }
 }
 
 // ---- 投票ページから、おすすめのお店を足す（受け取った人は1人1店、幹事は6店まで。B-073） ----
@@ -1462,6 +1566,7 @@ async function decideDate(poll, date) {
     await loadPollShops(); // 決めた日の営業状態に切り替える
     showPoll();
     showPollNotice();
+    if (date && currentPoll.decided) showAnnounce();
     toast(date ? "日程を決定しました" : "日程の決定を取り消しました");
   } catch (e) {
     toast(e.message);
@@ -2226,6 +2331,9 @@ $("add-date").addEventListener("click", () => addDateInput());
 $("share-deadline").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
 $("share-cancel").addEventListener("click", () => $("share-dialog").close());
 $("poll-refresh").addEventListener("click", refreshPoll);
+$("needs-open").addEventListener("click", openNeeds);
+$("needs-cancel").addEventListener("click", closeNeeds);
+$("needs-form").addEventListener("submit", sendNeeds);
 $("suggest-open").addEventListener("click", openSuggest);
 $("suggest-cancel").addEventListener("click", closeSuggest);
 $("suggest-form").addEventListener("submit", searchSuggest);

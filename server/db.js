@@ -65,5 +65,15 @@ export function openDb(file = ":memory:") {
     PRIMARY KEY (poll_id, voter),
     UNIQUE (poll_id, shop_id)
   )`);
+  // 食べられない物（1人に1つ。tags は選んだ札の JSON の配列、other は文）。名前つきの中身は幹事にだけ返す（B-098）
+  db.exec(`CREATE TABLE IF NOT EXISTS needs (
+    poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+    voter      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    tags       TEXT NOT NULL,
+    other      TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (poll_id, voter)
+  )`);
   return db;
 }

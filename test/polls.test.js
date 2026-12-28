@@ -568,3 +568,76 @@ test("参加する人の名前：幹事にだけ、まだ答えていない人�
   assert.equal((await put({ voter: VOTER_A, members: ["さとう"] })).status, 409, "決定後は変えられない");
   assert.equal((await fetch(`${app.base}/api/polls/AAAAAAAAAAAAAAAA/members`, json("PUT", { voter: VOTER_A, members: [] }))).status, 404);
 });
+
+test("食べられない物：中身は本人と幹事にだけ返す（B-098）", async (t) => {
+  const app = await start({ clock: () => Date.parse("2026-12-28T12:00:00+09:00") });
+  t.after(app.close);
+  const C = "c".repeat(32);
+  const { id } = await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0", "demo-hp-1"], voter: VOTER_A }))).json();
+  const put = (body, to = id) => fetch(`${app.base}/api/polls/${to}/needs`, json("PUT", body));
+  const view = async (voter) => (await fetch(`${app.base}/api/polls/${id}`, { headers: voter ? { "X-Voter-Token": voter } : {} })).json();
+
+  assert.equal((await put({ voter: "short", name: "x", tags: ["egg"] })).status, 400);
+  assert.equal((await put({ voter: VOTER_B, name: " ", tags: ["egg"] })).status, 400, "名前がない");
+  for (const bad of ["egg", ["natto"], [null], { egg: true }]) assert.equal((await put({ voter: VOTER_B, name: "x", tags: bad })).status, 400);
+  assert.equal((await fetch(`${app.base}/api/polls/${id}/needs`)).status, 405);
+  assert.equal((await put({ voter: VOTER_B, name: "x", tags: ["egg"] }, "AAAAAAAAAAAAAAAA")).status, 404);
+
+  let r = await (await put({ voter: VOTER_B, name: "はなこ", tags: ["raw", "egg"], other: ` サバ\u0000のアレルギー${"あ".repeat(80)}` })).json();
+  assert.deepEqual(r.myNeeds.tags, ["egg", "raw"]);
+  assert.equal(r.myNeeds.other.length, 60);
+  assert.ok(!("needs" in r), "伝えた本人にも、全員分は返さない");
+  await put({ voter: C, name: "じろう", tags: ["alcohol"] });
+
+  const owner = await view(VOTER_A);
+  assert.deepEqual(owner.needs.map((n) => [n.name, n.tags]), [["はなこ", ["egg", "raw"]], ["じろう", ["alcohol"]]]);
+  assert.equal(owner.myNeeds, null);
+  assert.ok(!JSON.stringify(owner).includes(VOTER_B), "トークンは返さない");
+  // 幹事でない人・端末の情報がない人には、ほかの人の中身も、伝えた人の名前も返さない
+  for (const v of [C, "d".repeat(32), null]) {
+    const text = JSON.stringify(await view(v));
+    assert.ok(!text.includes("はなこ") && !text.includes("サバ") && !text.includes("egg"));
+  }
+  // 日程の回答・投票など、ほかの操作の返事にも混ざらない
+  const voted = await (await fetch(`${app.base}/api/polls/${id}/vote`, json("PUT", { voter: C, name: "じろう", shopId: "demo-hp-0" }))).text();
+  assert.ok(!voted.includes("はなこ") && !voted.includes("サバ"));
+  assert.equal(owner.respondents, 0, "伝えただけでは、回答した人に数えない");
+
+  // 直す（1人1つ）・決まったあとも伝えられる・空で消せる（消すときは名前がいらない）
+  await fetch(`${app.base}/api/polls/${id}/decision`, json("PUT", { voter: VOTER_A, shopId: "demo-hp-0" }));
+  r = await (await put({ voter: VOTER_B, name: "花子", tags: ["shellfish"] })).json();
+  assert.deepEqual(r.myNeeds, { tags: ["shellfish"], other: "" });
+  assert.equal((await view(VOTER_A)).needs.length, 2);
+  r = await (await put({ voter: VOTER_B, tags: [], other: "  " })).json();
+  assert.equal(r.myNeeds, null);
+  assert.deepEqual((await view(VOTER_A)).needs.map((n) => n.name), ["じろう"]);
+});
+
+test("食べられない物：幹事のいない投票では受け付けない・50人まで（B-098）", async (t) => {
+  const app = await start({ limitScale: 100 });
+  t.after(app.close);
+  const make = async (body) => (await (await fetch(`${app.base}/api/polls`, json("POST", { ids: ["demo-hp-0"], ...body }))).json()).id;
+  const put = (id, n) => fetch(`${app.base}/api/polls/${id}/needs`, json("PUT", { voter: String(n).padStart(32, "0"), name: `p${n}`, tags: ["egg"] })).then((r) => r.status);
+  const orphan = await make({});
+  assert.equal(await put(orphan, 1), 409);
+  assert.equal((await (await fetch(`${app.base}/api/polls/${orphan}`)).json()).canTellNeeds, false);
+  const id = await make({ voter: VOTER_A });
+  for (let n = 1; n <= 50; n++) assert.equal(await put(id, n), 200);
+  assert.equal(await put(id, 51), 409);
+  assert.equal(await put(id, 50), 200, "伝えた人は直せる");
+});
+
+test("食べられない物の表がない前からの DB にも、投票を残したまま足せる（B-098）", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(`${tmpdir()}/tk-`);
+  try {
+    let db = openDb(`${dir}/t.db`);
+    db.exec("DROP TABLE needs; INSERT INTO polls (id, title, shop_ids, created_at) VALUES ('x', '前の投票', '[]', 1)");
+    db.close();
+    db = openDb(`${dir}/t.db`);
+    assert.equal(db.prepare("SELECT title FROM polls WHERE id = 'x'").get().title, "前の投票");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM needs").get().n, 0);
+    db.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
