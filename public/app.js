@@ -1204,9 +1204,9 @@ $("needs-tags").replaceChildren(...NEED_GROUPS.map((g) => el("fieldset", {}, el(
 
 function renderNeeds(poll) {
   const ok = Boolean(poll?.canTellNeeds);
-  if (!ok || needsForm.pollId !== poll.id) needsForm = { pollId: poll?.id ?? null, open: false };
   $("needs").hidden = !ok;
-  if (!ok) return;
+  if (!ok) return; // 投票ではない比較表を開いただけなら、選びかけの内容は残す
+  if (needsForm.pollId !== poll.id) needsForm = { pollId: poll.id, open: false };
   const mine = poll.myNeeds;
   renderNeedsSummary(poll);
   $("needs-mine").hidden = !mine || needsForm.open;

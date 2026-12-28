@@ -252,7 +252,7 @@ footer a { color: inherit; }
 /* 「✕」はいつも右上に置く。幅 360px や大きい文字で入らないときは、「共有」だけが次の段に回る（B-104・B-097） */
 .compare-head { padding-right: calc(14px + clamp(44px, 2.75rem, 56px) + 8px); }
 .compare-head.no-stick { position: relative; top: auto; }
-#compare-close { position: absolute; top: 12px; right: 14px; width: clamp(44px, 2.75rem, 56px); justify-content: center; padding-inline: 0; }
+#compare-close, #mylist-close { position: absolute; top: 12px; right: 14px; width: clamp(44px, 2.75rem, 56px); justify-content: center; padding-inline: 0; }
 .compare-scroll { overflow-x: auto; }
 .compare table { border-collapse: collapse; font-size: .85rem; min-width: 100%; }
 .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; min-width: max(132px, 6em); max-width: max(200px, 9em); }
