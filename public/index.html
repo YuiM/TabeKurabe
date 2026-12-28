@@ -171,6 +171,21 @@
     <section id="poll-plan" class="poll-plan" aria-label="いまの結果（幹事）" hidden></section>
     <div id="decided" class="decided" role="status" hidden></div>
     <section id="schedule" class="schedule" aria-label="日程調整" hidden></section>
+    <section id="needs" class="needs" aria-label="食べられない物" hidden>
+      <div id="needs-summary" class="needs-summary" hidden></div>
+      <p id="needs-mine" class="needs-mine" hidden></p>
+      <button type="button" id="needs-open" class="chip" aria-expanded="false" aria-controls="needs-form"></button>
+      <form id="needs-form" hidden>
+        <div id="needs-tags"></div>
+        <label for="needs-other">そのほか（食べ物の名前と、アレルギーか苦手か）</label>
+        <input id="needs-other" maxlength="60" placeholder="例：サバのアレルギー" autocomplete="off">
+        <p id="needs-note" class="hint"></p>
+        <div class="needs-actions">
+          <button type="submit" id="needs-save" class="chip decide">伝える</button>
+          <button type="button" id="needs-cancel" class="chip">やめる</button>
+        </div>
+      </form>
+    </section>
     <div id="add-shops" class="add-shops" hidden></div>
     <section id="suggest" class="suggest" aria-label="おすすめのお店を足す" hidden>
       <button type="button" id="suggest-open" class="chip" aria-expanded="false" aria-controls="suggest-panel">＋ おすすめのお店を足す</button>
@@ -190,7 +205,7 @@
       <h3 id="comments-title">ひとこと</h3>
       <ul id="comment-list" class="comment-list"></ul>
       <form id="comment-form" class="comment-form">
-        <input id="comment-text" maxlength="100" placeholder="例：辛いのは苦手です／30分遅れます" aria-label="あなたのひとこと" autocomplete="off">
+        <input id="comment-text" maxlength="100" placeholder="例：30分遅れます／駅から一緒に行きます" aria-label="あなたのひとこと" autocomplete="off">
         <button type="submit" class="chip">送る</button>
       </form>
     </section>

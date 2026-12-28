@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { HttpError } from "./http-utils.js";
 import { SHOP_ID } from "./sources/hotpepper.js";
 import { MAX_MEMBERS, MAX_MEMBER_NAME, matchMembers, normalizeName } from "../public/poll-members.js";
+import { cleanNeedTags, MAX_NEEDS_OTHER } from "../public/poll-needs.js";
 
 export const POLL_TTL_DAYS = 30;
 export const MAX_SHOPS = 6;
@@ -138,6 +139,12 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     removeSuggestion: db.prepare("DELETE FROM suggestions WHERE poll_id = ? AND shop_id = ?"),
     removeShopVotes: db.prepare("DELETE FROM votes WHERE poll_id = ? AND shop_id = ?"),
     removeComment: db.prepare("DELETE FROM comments WHERE poll_id = ? AND voter = ?"),
+    needs: db.prepare("SELECT voter, name, tags, other FROM needs WHERE poll_id = ? ORDER BY updated_at"),
+    countNeeds: db.prepare("SELECT COUNT(*) AS n FROM needs WHERE poll_id = ?"),
+    hasNeeds: db.prepare("SELECT 1 FROM needs WHERE poll_id = ? AND voter = ?"),
+    upsertNeeds: db.prepare(`INSERT INTO needs (poll_id, voter, name, tags, other, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (poll_id, voter) DO UPDATE SET name = excluded.name, tags = excluded.tags, other = excluded.other, updated_at = excluded.updated_at`),
+    removeNeeds: db.prepare("DELETE FROM needs WHERE poll_id = ? AND voter = ?"),
   };
   const cutoff = () => clock() - POLL_TTL_DAYS * DAY;
   // 投票の順番（updated_at）が同じミリ秒で並ばないよう、前回より必ず大きい値にする
@@ -151,6 +158,18 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     const names = [...votes.map((v) => v.name), ...schedule.flatMap((d) => [...d.yes, ...d.maybe, ...d.no])];
     const { pending, extra } = matchMembers(members, names);
     return { members, pending, unlisted: extra };
+  }
+
+  // 食べられない物（B-098）。健康に関わるので、返すのは本人の分だけ。ほかの人の分は幹事にだけ、名前つきで返す。
+  // 幹事のいない投票（端末の情報なしで作ったもの）は、伝えても見る人がいないので受け付けない（canTellNeeds）
+  function needsStatus(row, me, isOwner) {
+    const rows = stmt.needs.all(row.id).map((r) => ({ voter: r.voter, name: r.name, tags: JSON.parse(r.tags), other: r.other }));
+    const mine = me && rows.find((r) => r.voter === me);
+    return {
+      canTellNeeds: Boolean(row.owner),
+      myNeeds: mine ? { tags: mine.tags, other: mine.other } : null,
+      ...(isOwner ? { needs: rows.map(({ name, tags, other }) => ({ name, tags, other })) } : {}),
+    };
   }
 
   // 2つ以上の書き込みを、全部できるか・何も変えないかのどちらかにする
@@ -235,6 +254,7 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
         ...sched,
         // 参加する人の名前と、まだ答えていない人（B-074）。名簿は幹事が入れたものなので、幹事にだけ返す
         ...(isOwner ? memberStatus(row, votes, sched.schedule) : {}),
+        ...needsStatus(row, me, isOwner),
       };
     },
 
@@ -385,6 +405,24 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       const isNew = !stmt.hasCommenter.get(row.id, voter);
       if (isNew && stmt.countCommenters.get(row.id).n >= MAX_VOTERS) throw new HttpError(409, `ひとことは${MAX_VOTERS}人までです`);
       stmt.upsertComment.run(row.id, voter, name, text, stamp());
+    },
+
+    // 食べられない物を幹事に伝える（1人1つ。札も文も空なら消える）（B-098）。
+    // 決まったあとも書ける（予約の前に気づいた人が伝えられるように）
+    setNeeds(id, input) {
+      const row = find(id);
+      if (!row) throw new HttpError(404, "投票が見つかりません（期限切れの可能性があります）");
+      const voter = requireVoter(input?.voter);
+      if (!row.owner) throw new HttpError(409, "この投票には幹事がいないので、伝えられません");
+      const tags = cleanNeedTags(input?.tags ?? []);
+      if (!tags) throw new HttpError(400, "tags が不正です");
+      const other = cleanText(input?.other, MAX_NEEDS_OTHER);
+      if (!tags.length && !other) { stmt.removeNeeds.run(row.id, voter); return; }
+      const name = cleanText(input?.name, 20);
+      if (!name) throw new HttpError(400, "名前を入れてください（20文字まで）");
+      const isNew = !stmt.hasNeeds.get(row.id, voter);
+      if (isNew && stmt.countNeeds.get(row.id).n >= MAX_VOTERS) throw new HttpError(409, `伝えられるのは${MAX_VOTERS}人までです`);
+      stmt.upsertNeeds.run(row.id, voter, name, JSON.stringify(tags), other, stamp());
     },
 
     vote(id, input) {
