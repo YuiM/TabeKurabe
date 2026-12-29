@@ -1,4 +1,5 @@
-import { defaultPollDates, defaultPollTitle } from "./poll-defaults.js";
+import { defaultPollDates, defaultPollTitle, isNewYear } from "./poll-defaults.js";
+import { readMyPolls, rememberPoll, remaining, isOver, pollStatus } from "./my-polls.js";
 import { createAnswerSender } from "./poll-answers.js";
 import { parseMembers } from "./poll-members.js";
 import { NEED_GROUPS, needsText, summarizeNeeds, needsShopMessage } from "./poll-needs.js";
@@ -20,7 +21,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v55";
+const APP_VERSION = "tabekurabe-v57";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -633,6 +634,8 @@ let compareKind = null; // shortlist（自分の候補）/ poll（投票）/ sha
 function openCompare(shops, { title = "候補をくらべる", shared = false, poll = null } = {}) {
   const dialog = $("compare");
   compareKind = poll ? "poll" : shared ? "shared" : "shortlist";
+  if (poll) saveMyPolls(rememberPoll(myPolls(), poll, shops));
+  showNewYearNote($("compare-newyear"), compareAt);
   $("compare-title").textContent = title;
   renderVoter(poll);
   renderPollExtras(poll);
@@ -701,6 +704,11 @@ function openCompare(shops, { title = "候補をくらべる", shared = false, p
 // 候補は保存した時点の情報なので、開くたびに最新の営業状態などを取り直す
 // 比較表で「いちばん」の店（安い・近い・広い・評価が高い）。全店が同じ値なら印を付けない
 let compareAt = null; // 比較表の営業状態をこの日時（日本時間）で見る
+// 年末年始（12/31〜1/3）を見ているときの一言。定休日の欄に年末年始を書いていない店は、
+// ふだんの営業時間で「営業時間内」と出るため（B-101）。at がなければ今日で見る
+function showNewYearNote(box, at) {
+  box.hidden = !isNewYear((at ?? jstToday()).slice(0, 10));
+}
 const BEST = {
   "予算": { hanko: "安", pick: Math.min, get: (s) => s.hotpepper?.budgetMax },
   "距離": { hanko: "近", pick: Math.min, get: (s) => s.distance },
@@ -762,9 +770,6 @@ function answeredText(poll) {
   if (!poll.headcount) return detail ? `${detail}が回答` : `${poll.voters.length}人が投票`;
   return `${poll.headcount}人中${poll.respondents ?? 0}人が回答${detail ? `（${detail}）` : ""}`;
 }
-// まだ答えていない人数（参加する人数を決めていなければ、名前を入れた人のうちまだの人数。どちらもなければ null。予定より多く答えても 0）
-const remaining = (poll) => (poll?.headcount ? Math.max(0, poll.headcount - (poll.respondents ?? 0))
-  : poll?.members?.length ? (poll.pending?.length ?? 0) : null);
 // 参加する人数より名前が少ない（名前が一部だけ）か。「あと5人」と「まだの2人」が食い違って見えないように言い分ける
 const partialMembers = (poll) => Boolean(poll?.headcount && poll.members?.length && poll.members.length < poll.headcount);
 // 催促の文で呼ぶときの名前（「さん」などが付いていなければ「さん」を付ける）（B-074）
@@ -1190,6 +1195,9 @@ const SHOPS_LATER = "。お店の情報は、少し待って「更新」を押�
 async function showChangedShops() {
   const loaded = await loadPollShops();
   showResults(pollShops);
+  // 前の検索の「年末年始は…」を残さず、いま一覧に出している日で見直す（B-101）
+  if (loaded) showNewYearNote($("newyear"), compareAt);
+  else $("newyear").hidden = true;
   $("summary").textContent = `「${currentPoll.title}」の候補 ${currentPoll.ids.length}店`;
   openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
   return loaded;
@@ -1778,6 +1786,7 @@ async function createPoll(e) {
     $("share-dialog").close();
     if ($("compare").open) $("compare").close();
     history.pushState(null, "", `/?poll=${encodeURIComponent(id)}`);
+    shownPoll = id;
     await loadPoll(id, { justCreated: true });
   } catch (err) {
     toast(err.message);
@@ -2082,6 +2091,7 @@ async function search({ more = false, collapse = false, remember = true } = {}) 
     // スマホでは検索したら条件を畳み、結果を広く見せる（条件チップを続けて選んでいる間は畳まない）
     if (collapse && narrow.matches) setOptionsOpen(false);
     $("summary").textContent = "検索中…";
+    $("newyear").hidden = true;
     lastResults = [];
     showSkeleton();
   }
@@ -2103,6 +2113,7 @@ async function search({ more = false, collapse = false, remember = true } = {}) 
     if (!lastResults.length) $("results").replaceChildren(emptyState());
     if (!more && !data.hasMore && lastResults.length < RELAX_FEW && canRelax()) showRelax(params, seq, lastResults.length);
     $("summary").textContent = summaryText(data, lastResults.length);
+    if (lastResults.length) showNewYearNote($("newyear"), data.at);
     $("options-done").textContent = `${lastResults.length}${data.hasMore ? "店以上" : "店"}を見る`;
     $("more").hidden = !data.hasMore;
   } catch (e) {
@@ -2150,6 +2161,52 @@ function renderStart() {
   $("recent").replaceChildren(...recent.map((k) => el("button", { type: "button", className: "chip", textContent: k, onclick: () => { $("keyword").value = k; search({ collapse: true }); } })));
 }
 function hideStart() { $("start").hidden = true; }
+
+// ---- 最初の画面：あなたの投票（B-106） ----
+// 幹事がアプリを開き直しても、LINE でリンクを探さずに投票へ戻れて、「決めどき」が分かるようにする。
+// 並びは最後に開いた順のまま動かさない（様子が届いたときに行が入れ替わると、押し間違えるため）
+const MY_POLLS_KEY = "tabekurabe.polls";
+const myPolls = () => readMyPolls(readJson(MY_POLLS_KEY, []));
+const saveMyPolls = (list) => storage.set(MY_POLLS_KEY, JSON.stringify(list));
+let myPollsSeq = 0;
+
+function myPollRow(entry, status) {
+  return el("li", {}, el("a", { className: `my-poll ${status.state}`, href: `/?poll=${encodeURIComponent(entry.id)}` },
+    el("span", { className: "my-poll-title", textContent: entry.title }),
+    status.tag && el("span", { className: "my-poll-tag", textContent: status.tag }),
+    status.state === "done" && el("span", { className: "stamp", textContent: "決定" }),
+    el("span", { className: "my-poll-text", textContent: status.text })));
+}
+
+async function renderMyPolls() {
+  const list = myPolls();
+  $("my-polls").hidden = !list.length;
+  if (!list.length) return;
+  const seq = ++myPollsSeq;
+  // 開き直したときは、前の様子を出したまま新しい様子を待つ
+  if (!$("my-polls-list").childElementCount) $("my-polls-list").replaceChildren(...list.map((e) => myPollRow(e, { state: "wait", text: "いまの様子を確かめています…" })));
+  const results = await Promise.all(list.map((e) => api(`/api/polls/${encodeURIComponent(e.id)}`).catch((err) => ({ failed: err.status ?? 0 }))));
+  if (seq !== myPollsSeq) return;
+  const today = jstToday();
+  // 期限切れ（404）と、終わって数日たった会は一覧から外す。通信の失敗では外さない
+  const gone = new Set(list.filter((e, i) => results[i].failed === 404 || (!results[i].failed && results[i].id && isOver(results[i], today))).map((e) => e.id));
+  if (gone.size) saveMyPolls(myPolls().filter((e) => !gone.has(e.id)));
+  const rows = list.flatMap((e, i) => (gone.has(e.id) ? [] : [myPollRow(e, results[i].id
+    ? pollStatus(results[i], { today, fmtDate, fmtDay, shopName: (id) => e.shops[id] ?? "" })
+    : { state: "wait", text: "いまの様子を取れませんでした。押すと投票を開きます" })]));
+  $("my-polls-list").replaceChildren(...rows);
+  $("my-polls").hidden = !rows.length;
+}
+// ホーム画面のアプリに戻ってきたとき・「戻る」で最初の画面に戻ったときも、新しい様子にする
+const refreshMyPolls = () => { if (!document.hidden && !$("start").hidden) renderMyPolls(); };
+document.addEventListener("visibilitychange", refreshMyPolls);
+addEventListener("pageshow", (e) => { if (e.persisted) refreshMyPolls(); });
+
+// 投票を作ると URL が投票ページに変わる。そのあと「戻る」を押すと URL だけが前に戻り、画面は投票のままなので、
+// 「LINEで送る」に投票ではないリンクが入っていた（B-107）。URL と画面が食い違ったら、URL のページを開き直す
+const urlPoll = () => new URLSearchParams(location.search).get("poll");
+let shownPoll = urlPoll(); // 画面に出している投票
+addEventListener("popstate", () => { if (urlPoll() !== shownPoll) location.reload(); });
 
 // サーバーで使えるソースに合わせて並び順の選択肢を出し分ける
 let enabled = new Set(["hotpepper", "google"]);
@@ -2380,7 +2437,7 @@ else if (qs.get("q")) {
     // 再読み込み・共有のリンクで開いただけの検索は「最近の検索」に足さない（条件の抜けた「博多」が増えるため。B-094）
     search({ collapse: true, remember: false });
   });
-}
+} else renderMyPolls();
 
 // ホーム画面に追加して使えるように（PWA）。電波が弱いときも画面を開ける
 if ("serviceWorker" in navigator) {

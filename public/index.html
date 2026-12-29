@@ -117,6 +117,11 @@
     </form>
 
     <section id="start" class="start" aria-label="はじめに">
+      <!-- この端末で作った・開いた投票に戻る（B-106） -->
+      <div id="my-polls" class="my-polls" hidden>
+        <h2>あなたの投票</h2>
+        <ul id="my-polls-list"></ul>
+      </div>
       <p class="start-lead">飲み会のお店を、みんなで決める。</p>
       <!-- はじめての人に流れを見せる（B-011）。「候補」「くらべる」は画面のボタンと同じ言葉にする -->
       <ol class="steps" aria-label="使い方">
@@ -141,6 +146,7 @@
         <button type="button" class="chip" data-view="map" aria-pressed="false">地図</button>
       </div>
     </div>
+    <p id="newyear" class="newyear" hidden>年末年始は休みのお店があります。行く前に、お店に確かめてください。</p>
     <div id="map" class="map" hidden></div>
     <ul id="results" class="results"></ul>
     <button type="button" id="more" class="more" hidden>もっと見る</button>
@@ -200,6 +206,7 @@
         <ul id="suggest-list" class="suggest-list"></ul>
       </div>
     </section>
+    <p id="compare-newyear" class="newyear" hidden>年末年始は休みのお店があります。行く前に、お店に確かめてください。</p>
     <div class="compare-scroll"><table id="compare-table"></table></div>
     <section id="comments" class="comments" aria-labelledby="comments-title" hidden>
       <h3 id="comments-title">ひとこと</h3>

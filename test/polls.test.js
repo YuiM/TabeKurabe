@@ -179,7 +179,7 @@ test("DB：列を追加する前に作られた DB もそのまま使える", as
   old.close();
   const db = openDb(file);
   const cols = db.prepare("PRAGMA table_info(polls)").all().map((c) => c.name);
-  assert.ok(cols.includes("owner") && cols.includes("decided_shop") && cols.includes("deadline") && cols.includes("headcount"));
+  assert.ok(cols.includes("owner") && cols.includes("decided_shop") && cols.includes("deadline") && cols.includes("headcount") && cols.includes("decided_at"));
   db.close();
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });

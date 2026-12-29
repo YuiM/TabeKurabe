@@ -96,6 +96,18 @@ select { font: inherit; min-height: 36px; padding: 4px 6px; border-radius: 8px; 
 .start[hidden] { display: none; }
 .big { font-size: 1.1rem; padding: 14px 24px; border-radius: var(--radius); width: min(100%, 360px); min-height: 56px; box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent); }
 .start .row { justify-content: center; }
+/* あなたの投票（B-106）：1件を1枚の札に。朱は「あなたの番」の札だけに使う */
+.my-polls { margin: -8px auto 28px; max-width: 30em; text-align: left; }
+.my-polls h2 { margin: 0 0 8px; font-size: 1rem; }
+.my-polls ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.my-poll { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; min-height: 64px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); color: var(--text); text-decoration: none; }
+.my-poll:hover, .my-poll.act { border-color: var(--accent); }
+.my-poll-title { font-weight: 700; overflow-wrap: anywhere; }
+.my-poll-tag { padding: 1px 8px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.my-poll-text { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.my-poll.done .my-poll-text { color: var(--text); }
+.newyear { margin: 0 0 8px; padding: 6px 12px; border-radius: var(--r-sm); background: var(--later-bg); color: var(--text); font-size: .9rem; }
+.compare > .newyear { margin: 10px 14px; }
 /* はじめての人への流れ（B-011）：一・二・三は判子と同じ朱の丸枠 */
 .start-lead { margin: 0 0 12px; font-family: var(--mincho); font-feature-settings: "palt"; font-size: var(--fs-sheet); font-weight: 600; letter-spacing: .06em; }
 .steps { list-style: none; margin: 0 auto 20px; padding: 0; display: grid; gap: 10px; max-width: 30em; text-align: left; }
@@ -566,13 +578,13 @@ a.route { color: var(--open); }
 .poll-plan .hint { margin: 6px 0 0; }
 
 /* ---- 判子：朱の丸枠・明朝・少し傾ける。「いちばん」「決まった」の印だけに使う（docs/design.md） ---- */
-.compare td.best::after, .compare td.chosen .vote::after, .decided::before, .date-head .stamp {
+.compare td.best::after, .compare td.chosen .vote::after, .decided::before, .date-head .stamp, .my-poll .stamp {
   display: inline-grid; place-items: center; width: 1.9em; height: 1.9em; margin-left: 6px; vertical-align: middle;
   border: 2px solid var(--accent); border-radius: 50%; color: var(--accent); background: transparent;
   font-family: var(--mincho); font-weight: 700; font-size: .78rem; line-height: 1; transform: rotate(-10deg);
 }
 .compare td.chosen .vote::after { border-color: currentColor; color: inherit; }
-.date-head .stamp { width: auto; height: auto; padding: 3px 6px; margin: 0; border-radius: 6px; letter-spacing: .1em; }
+.date-head .stamp, .my-poll .stamp { width: auto; height: auto; padding: 3px 6px; margin: 0; border-radius: 6px; letter-spacing: .1em; }
 .decided::before { width: auto; height: auto; padding: 5px 7px; margin: 0; border-radius: 6px; font-size: .9rem; letter-spacing: .1em; }
 
 /* ---- お店の名前：スマホは太いゴシック（小さい明朝は読みにくい）、タブレット・PC は明朝 ---- */

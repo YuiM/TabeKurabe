@@ -9,7 +9,7 @@ const weekday = (day) => new Date(`${day}T12:00:00Z`).getUTCDay();
 export const MIN_LEAD_DAYS = 3;
 
 // 年末年始（12/31〜1/3）。休みの店が多く、帰省で集まりにくいので、最初の値には入れない（B-093）
-const isNewYear = (day) => day.slice(5) === "12-31" || ["01-01", "01-02", "01-03"].includes(day.slice(5));
+export const isNewYear = (day) => day.slice(5) === "12-31" || ["01-01", "01-02", "01-03"].includes(day.slice(5));
 
 // 日程の候補の最初の値。
 // - 検索で「いつ行く？」を決めていれば（今日・明日・日時指定）、その日時1つ（日にちは決まっていて、来られるかを ○△× で聞く）
