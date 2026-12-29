@@ -33,6 +33,25 @@ test("決まった時刻：店と日程がそろったときに残し、取り�
   assert.equal(at(noDates), now, "日程のない投票は店だけでそろう");
 });
 
+test("決まった時刻：列を足す前に決まった投票は、店や日を変えても null のまま。取り消して決め直せば残す（B-075）", () => {
+  let now = Date.parse("2026-12-29T12:00:00+09:00");
+  const db = openDb();
+  const store = createPollStore(db, { clock: () => now });
+  const at = (id) => db.prepare("SELECT decided_at FROM polls WHERE id = ?").get(id).decided_at;
+  const dates = ["2027-01-08T19:00", "2027-01-09T19:00"];
+  const { id } = store.create({ ids: ["demo-hp-1", "demo-hp-2"], voter: OWNER, dates });
+  store.decide(id, { voter: OWNER, shopId: "demo-hp-1", date: dates[0] });
+  db.prepare("UPDATE polls SET decided_at = NULL WHERE id = ?").run(id);
+  now += 240 * HOUR;
+  store.decide(id, { voter: OWNER, date: dates[1] });
+  store.decide(id, { voter: OWNER, shopId: "demo-hp-2" });
+  assert.equal(at(id), null);
+  assert.equal(pollStats(db).medianHoursToDecide, null);
+  store.decide(id, { voter: OWNER, date: null });
+  store.decide(id, { voter: OWNER, date: dates[0] });
+  assert.equal(at(id), now);
+});
+
 test("集計：決まった割合・時間と回答率の中央値。名前やタイトルは出さない（B-075）", () => {
   let now = Date.parse("2026-12-29T12:00:00+09:00");
   const db = openDb();

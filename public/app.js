@@ -21,7 +21,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v56";
+const APP_VERSION = "tabekurabe-v57";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1195,6 +1195,9 @@ const SHOPS_LATER = "。お店の情報は、少し待って「更新」を押�
 async function showChangedShops() {
   const loaded = await loadPollShops();
   showResults(pollShops);
+  // 前の検索の「年末年始は…」を残さず、いま一覧に出している日で見直す（B-101）
+  if (loaded) showNewYearNote($("newyear"), compareAt);
+  else $("newyear").hidden = true;
   $("summary").textContent = `「${currentPoll.title}」の候補 ${currentPoll.ids.length}店`;
   openCompare(pollShops, { title: currentPoll.title, shared: true, poll: currentPoll });
   return loaded;

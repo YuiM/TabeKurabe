@@ -111,9 +111,9 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
     get: db.prepare("SELECT id, title, shop_ids, created_at, owner, decided_shop, dates, decided_date, deadline, headcount, members FROM polls WHERE id = ? AND created_at >= ?"),
     decide: db.prepare("UPDATE polls SET decided_shop = ? WHERE id = ?"),
     decideDate: db.prepare("UPDATE polls SET decided_date = ? WHERE id = ?"),
-    // すべて決まったら時刻を残し（決まったまま店や日を変えても最初の時刻のまま）、決定を取り消したら消す（B-075）
+    // すべて決まったら時刻を残し、決定を取り消したら消す（B-075）
     stampDecided: db.prepare(`UPDATE polls SET decided_at = CASE
-      WHEN decided_shop IS NOT NULL AND (dates IS NULL OR decided_date IS NOT NULL) THEN COALESCE(decided_at, ?) END WHERE id = ?`),
+      WHEN decided_shop IS NOT NULL AND (dates IS NULL OR decided_date IS NOT NULL) THEN ? END WHERE id = ?`),
     setDeadline: db.prepare("UPDATE polls SET deadline = ? WHERE id = ?"),
     setHeadcount: db.prepare("UPDATE polls SET headcount = ? WHERE id = ?"),
     setMembers: db.prepare("UPDATE polls SET members = ? WHERE id = ?"),
@@ -277,7 +277,10 @@ export function createPollStore(db, { clock = () => Date.now() } = {}) {
       atomically(() => {
         if (hasShop) stmt.decide.run(shopId, row.id);
         if (hasDate) stmt.decideDate.run(date, row.id);
-        stmt.stampDecided.run(clock(), row.id);
+        // すでにすべて決まっていて店や日を変えただけなら、最初の時刻のまま。列を足す前に決まった投票（null）にも、変えた時刻は入れない
+        const wasDecided = row.decided_shop && (row.dates == null || row.decided_date);
+        const stillDecided = shopId !== null && date !== null;
+        if (!(wasDecided && stillDecided)) stmt.stampDecided.run(clock(), row.id);
       });
     },
 
