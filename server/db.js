@@ -38,6 +38,9 @@ export function openDb(file = ":memory:") {
   if (!cols.has("headcount")) db.exec("ALTER TABLE polls ADD COLUMN headcount INTEGER");
   // 参加する人の名前（JSON の配列。幹事にだけ見せ、「まだの人」を出すため。なければ null）（B-074）
   if (!cols.has("members")) db.exec("ALTER TABLE polls ADD COLUMN members TEXT");
+  // お店（日程の候補があれば日程も）がすべて決まった時刻。決まるまでの時間を測るため（scripts/poll-stats.mjs）。
+  // 列を足す前に決まった投票は null のまま（B-075）
+  if (!cols.has("decided_at")) db.exec("ALTER TABLE polls ADD COLUMN decided_at INTEGER");
   db.exec(`CREATE TABLE IF NOT EXISTS availability (
     poll_id    TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
     voter      TEXT NOT NULL,
