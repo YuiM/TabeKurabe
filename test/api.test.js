@@ -558,3 +558,23 @@ test("条件を外した件数：外す候補は8個まで・回数制限は1分
   for (let i = 0; i < 10; i++) last = await fetch(`${app.base}/api/search/relax?keyword=y${i}&filters=card`);
   assert.equal(last.status, 429);
 });
+
+test("駅から徒歩N分まで・駅から近い順：行き方の文から読んだ分数で絞る。読めない店は外す／最後（B-069）", async (t) => {
+  const shop = (id, access) => ({ id, name: id, lat: "33.59", lng: "130.39", access });
+  const fakeFetch = async () => Response.json({ results: { shop: [
+    shop("J000001", "天神駅 徒歩8分"), shop("J000002", "国際通り沿い"), shop("J000003", "天神南駅より徒歩約5分"),
+    shop("J000004", "天神駅から車で3分"), shop("J000005", "天神駅直結"),
+  ] } });
+  const app = await start({ hotpepperKey: "hkey", fetch: fakeFetch });
+  t.after(app.close);
+  const get = async (q) => (await fetch(`${app.base}/api/search?lat=33.59&lng=130.39&${q}`)).json();
+  assert.deepEqual((await get("walk_max=5&sort=walk")).results.map((r) => r.id), ["J000005", "J000003"]);
+  const all = (await get("sort=walk")).results;
+  assert.deepEqual(all.map((r) => r.id), ["J000005", "J000003", "J000001", "J000002", "J000004"]);
+  assert.equal(all[1].hotpepper.walk.label, "天神南駅 徒歩5分");
+  assert.equal(all[3].hotpepper.walk, null);
+  for (const bad of ["0", "61", "2.5", "x"]) assert.equal((await fetch(`${app.base}/api/search?keyword=x&walk_max=${bad}`)).status, 400, bad);
+  // 少ないときの案内で「駅から徒歩5分までを外す」を出せる
+  const relax = await (await fetch(`${app.base}/api/search/relax?lat=33.59&lng=130.39&walk_max=5`)).json();
+  assert.deepEqual(relax.options, [{ key: "walk_max", count: 5, more: false }]);
+});

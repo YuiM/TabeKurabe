@@ -60,6 +60,8 @@ export function sortResults(items, sort) {
     budget: (a, b) => (a.hotpepper?.budgetMax ?? Infinity) - (b.hotpepper?.budgetMax ?? Infinity),
     // 予算が高い順（接待で高い店から見たい。B-006）：区分の上限が高い順、同じなら下限が高い順。予算が分からない店は最後
     budget_desc: (a, b) => (b.hotpepper?.budgetMax ?? -1) - (a.hotpepper?.budgetMax ?? -1) || (b.hotpepper?.budgetMin ?? -1) - (a.hotpepper?.budgetMin ?? -1),
+    // 駅から近い順：行き方の文から駅までの分数が読めない店は最後（B-069）
+    walk: (a, b) => (a.hotpepper?.walk?.minutes ?? Infinity) - (b.hotpepper?.walk?.minutes ?? Infinity) || 0,
   }[sort] ?? (() => 0); // recommend：各サイトが返した順（ホットペッパーのおすすめ順）
   return [...items].sort(by);
 }

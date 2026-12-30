@@ -124,3 +124,25 @@ test("再読み込みしたとき、同じ検索なら打った言葉を最近�
   assert.equal(typedFromRecent("博多", undefined, valueOf(on)), null);
   assert.equal(typedFromRecent("博多", 5, valueOf(on)), null);
 });
+
+test("駅からの近さ：「駅近」「駅チカ」「駅前」「徒歩N分」を選択肢に（B-069）", () => {
+  const w = (k) => { const r = readQueryWords(k); return [r.keyword, r.walk]; };
+  assert.deepEqual(w("天神 女子会 駅近"), ["天神 女子会", 5]);
+  assert.deepEqual(w("天神 駅チカ"), ["天神", 5]);
+  assert.deepEqual(w("天神 駅前"), ["天神", 5]);
+  assert.deepEqual(w("天神駅近 居酒屋"), ["天神駅", 5]);
+  assert.deepEqual(w("天神 徒歩3分以内"), ["天神", 3]);
+  assert.deepEqual(w("天神 駅から7分"), ["天神", 10]);
+  assert.deepEqual(w("天神駅徒歩5分"), ["天神駅", 5]);
+  assert.deepEqual(w("天神 徒歩５分"), ["天神", 5]);
+  const both = readQueryWords("博多 駅近ランチ");
+  assert.deepEqual([both.keyword, both.walk, both.filters], ["博多", 5, ["lunch"]]);
+  // 読み替えないもの：地名・料理・分だけ・選択肢より遠い
+  for (const k of ["札幌駅前 宴会", "博多 駅そば", "天神 5分", "天神 徒歩20分", "天神駅 宴会", "近江町"]) assert.deepEqual(w(k), [k, null], k);
+});
+
+test("「最近の検索」：駅からの近さを外したあとは、「駅近」を戻さない（B-069）", () => {
+  const typed = { typed: "天神 駅近", rest: "天神" };
+  assert.equal(wordsToRemember("天神", typed, (k) => (k === "walk_max" ? "5" : "")), "天神 駅近");
+  assert.equal(wordsToRemember("天神", typed, () => ""), "天神");
+});

@@ -21,7 +21,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v57";
+const APP_VERSION = "tabekurabe-v58";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -219,6 +219,8 @@ async function refreshMylist() {
 function renderMylist() {
   $("mylist-open-only").setAttribute("aria-pressed", String(mylistOpenOnly));
   $("mylist-share").hidden = mylistTab !== "want";
+  showNewYearNote($("mylist-newyear"), null); // マイリストは今日の営業を出す（B-101）
+  $("mylist-newyear").hidden ||= !mylist.size;
   for (const b of document.querySelectorAll("[data-mytab]")) {
     const n = [...mylist.values()].filter((e) => e.status === b.dataset.mytab).length;
     b.setAttribute("aria-pressed", String(b.dataset.mytab === mylistTab));
@@ -243,6 +245,7 @@ function renderMylist() {
       el("div", { className: "body" },
         el("strong", { textContent: s.name }),
         facts.length ? el("p", { className: "facts" }, facts) : null,
+        closedNote(fresh?.hours),
         el("p", { className: "meta", textContent: [s.genre, s.hotpepper?.access || s.address].filter(Boolean).join("・") }),
         e.memo && el("p", { className: "memo", textContent: e.memo })),
       // 行く前に口コミを見返せるよう、一覧と同じリンク（道順・ホットペッパー・食べログ・一休）を出す（B-037）。
@@ -346,6 +349,9 @@ function openMylist() {
   $("mylist-title").focus();
 }
 
+// 年末年始の休みがあるかもしれない店は、店が書いた定休日の文をそのまま見せる（B-095）。一覧・マイリスト・地図・おすすめのお店で使う（B-101）
+const closedNote = (hours) => hours?.note && el("p", { className: "meta", textContent: `定休日：${hours.note.replace(/^[■◆・\s]*【?定休日】?[:：\s]*(?=.)/, "")}` });
+
 // ---- 検索結果のカード ----
 function card(shop) {
   const g = shop.google, hp = shop.hotpepper;
@@ -365,6 +371,8 @@ function card(shop) {
     shop.distance != null && el("span", { textContent: distanceText(shop.distance) }),
     // 人数で絞ったときは、何人まで入れるかを見せる
     $("party").value && hp?.partyCapacity && el("span", { className: "party", textContent: `宴会${hp.partyCapacity}名まで` }),
+    // 駅からの近さで探しているときは、どの駅から何分かを見せる（B-069）
+    ($("walk").value || $("sort").value === "walk") && hp?.walk && el("span", { className: "walk", textContent: hp.walk.label }),
   ].filter(Boolean);
   // 住所の全文より、最寄り駅からの行き方の方が役に立つ
   const where = hp?.access || shop.address;
@@ -375,8 +383,7 @@ function card(shop) {
     el("div", { className: "body" },
       el("h2", { textContent: shop.name }),
       el("p", { className: "facts" }, facts),
-      // 年末年始の休みがあるかもしれない店は、店が書いた文をそのまま見せる（B-095）
-      shop.hours?.note && el("p", { className: "meta", textContent: `定休日：${shop.hours.note.replace(/^[■◆・\s]*【?定休日】?[:：\s]*(?=.)/, "")}` }),
+      closedNote(shop.hours),
       el("p", { className: "meta", textContent: [shop.genre, where].filter(Boolean).join("・") }),
       hp?.features && featureTags(hp.features),
       hp?.catch && el("p", { className: "catch", textContent: hp.catch }),
@@ -487,6 +494,7 @@ function conditionLabel(key) {
   if (key === "genre") return opt("genre");
   if (key === "budget_max") return `予算${opt("budget")}`;
   if (key === "budget_min") return `予算${opt("budget-min")}`;
+  if (key === "walk_max") return `駅から${opt("walk")}`;
   if (key === "open_now") return $("when").value ? "その時間に営業" : "営業中";
   if (key.startsWith("filter:")) return filterLabels[key.slice(7)] ?? key.slice(7);
   if (key.startsWith("word:")) return `「${key.slice(5)}」`;
@@ -498,6 +506,7 @@ function conditionValue(key) {
   if (key === "genre") return $("genre").value;
   if (key === "budget_max") return $("budget").value;
   if (key === "budget_min") return $("budget-min").value;
+  if (key === "walk_max") return $("walk").value;
   if (key.startsWith("filter:")) return activeFilters.has(key.slice(7)) ? "on" : "";
   return "";
 }
@@ -510,6 +519,7 @@ function dropCondition(key) {
   else if (key === "genre") $("genre").value = "";
   else if (key === "budget_max") $("budget").value = "";
   else if (key === "budget_min") $("budget-min").value = "";
+  else if (key === "walk_max") $("walk").value = "";
   else if (key.startsWith("word:")) {
     const before = $("keyword").value.trim();
     $("keyword").value = before.split(/\s+/).filter((w) => w !== key.slice(5)).join(" ");
@@ -551,19 +561,20 @@ async function showRelax(params, seq, current) {
   if (empty) empty.lastElementChild.before(el("div", { className: "relax" }, parts()));
   else $("results").prepend(el("li", { className: "relax" }, parts()));
 }
-const hasConditions = () => Boolean(activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("genre").value);
+const hasConditions = () => Boolean(activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("genre").value || $("walk").value);
 // 外して試せるものがあるか：条件か、キーワードに地名のほかの言葉（「博多 ママ友」の「ママ友」）がある（B-066）
 const canRelax = () => hasConditions() || $("keyword").value.trim().split(/\s+/).length > 1;
 
 // 0件のとき：次にできることを出す
 function emptyState() {
   const actions = [];
-  if (activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("when").value || $("genre").value) {
+  if (activeFilters.size || $("budget").value || $("budget-min").value || $("party").value || $("when").value || $("genre").value || $("walk").value) {
     actions.push(el("button", { type: "button", className: "chip", textContent: "条件をすべて外す", onclick: () => {
       activeFilters.clear();
       $("budget").value = "";
       $("budget-min").value = "";
       $("party").value = "";
+      $("walk").value = "";
       $("genre").value = "";
       $("when").value = "";
       $("when-custom").hidden = true;
@@ -588,6 +599,7 @@ const yn = (v) => (v === true ? "○" : v === false ? "×" : "—");
 const ROWS = [
   [() => (compareAt ? `${fmtDate(compareAt)}の営業` : "今日の営業"), (s) => s.hours?.label ? `${s.hours.label}${s.hours.today && s.hours.today !== "休み" ? `（${s.hours.state === "check" ? "ふだんは " : ""}${s.hours.today}）` : ""}` : null],
   ["距離", (s) => distanceText(s.distance)],
+  ["駅から", (s) => s.hotpepper?.walk?.label],
   ["アクセス", (s) => s.hotpepper?.access],
   ["予算", (s) => s.hotpepper?.budget ?? s.google?.price],
   ["平均予算", (s) => s.hotpepper?.budgetAverage],
@@ -712,6 +724,7 @@ function showNewYearNote(box, at) {
 const BEST = {
   "予算": { hanko: "安", pick: Math.min, get: (s) => s.hotpepper?.budgetMax },
   "距離": { hanko: "近", pick: Math.min, get: (s) => s.distance },
+  "駅から": { hanko: "近", pick: Math.min, get: (s) => s.hotpepper?.walk?.minutes },
   "席数": { hanko: "広", pick: Math.max, get: (s) => s.hotpepper?.capacity },
   "宴会": { hanko: "大", pick: Math.max, get: (s) => s.hotpepper?.partyCapacity },
   "Google評価": { hanko: "良", pick: Math.max, get: (s) => s.google?.rating },
@@ -1051,7 +1064,9 @@ function renderVoter(poll) {
   // 手順ごとに1かたまりにし、「答え / る」のように手順の途中で折り返さない（B-026）
   const by = poll.deadline && !poll.pastDeadline ? `（${fmtDay(poll.deadline)}までに）` : "";
   $("poll-howto").replaceChildren(poll.isOwner ? "「LINEで送る」でみんなに送りましょう。あなたも投票できます：" : `やること${by}：`,
-    ...steps.map((t, i) => el("span", { className: "step", textContent: `${"①②③"[i]} ${t}` })));
+    ...steps.map((t, i) => el("span", { className: "step" }, `${"①②③"[i]} `,
+      // 1行に入りきらない大きさの文字でも「ここがい / い」と割れないように（B-097）
+      ...t.split(/(「[^」]*」を?)/).filter(Boolean).map((part) => el("span", { className: "chunk", textContent: part })))));
   $("line-share").href = `https://line.me/R/share?text=${encodeURIComponent(pollMessage(poll))}`;
   // 送るのは幹事の役目。受け取った人には目立たせず、何のボタンか分かる言葉にする（B-022）
   $("line-share").classList.toggle("line", Boolean(poll.isOwner));
@@ -1063,7 +1078,8 @@ function renderVoter(poll) {
   // 幹事は「いまの結果」の中にしめきりと「しめきりを変える」があるので、上の行は回答数だけにする（2か所に出さない。B-062）
   const planShowsDeadline = poll.isOwner && poll.deadline && !$("poll-plan").hidden;
   const until = decision || planShowsDeadline ? "" : poll.deadline ? deadlineText(poll) : `ページは${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
-  $("poll-info").textContent = [answered, until].filter(Boolean).join("・");
+  // 文字を大きくしたとき「日程 0 / 人）」と折り返さないよう、かっこ・中点の前後でかたまりにする（B-097）
+  $("poll-info").replaceChildren(...[answered, until].filter(Boolean).join("・").split(/(?<=・)|(?=（)/).map((t) => el("span", { className: "chunk", textContent: t })));
 }
 
 // つながらないとき、ブラウザの英語のエラー（Safari は「Load failed」）がそのまま画面に出ていた（B-079）
@@ -1376,7 +1392,8 @@ function suggestItem(shop) {
   return el("li", {}, el("div", {},
     el("strong", { textContent: shop.name }),
     el("p", { className: "hint" }, hoursBadge(shop.hours),
-      [shop.genre, shop.hotpepper.budget?.replace(/～/g, "〜"), distanceText(shop.distance), shop.hotpepper.access || shop.address].filter(Boolean).join("・"))), add);
+      [shop.genre, shop.hotpepper.budget?.replace(/～/g, "〜"), distanceText(shop.distance), shop.hotpepper.access || shop.address].filter(Boolean).join("・")),
+    closedNote(shop.hours)), add);
 }
 
 async function suggestShop(shop) {
@@ -1873,6 +1890,7 @@ function popupContent(shop) {
     shop.photo && el("img", { src: shop.photo, alt: "" }),
     el("strong", { textContent: shop.name }),
     el("p", {}, hoursBadge(shop.hours), " ", detail),
+    closedNote(shop.hours),
     el("div", { className: "links" }, pickButton(shop),
       directionsLink(shop),
       shop.hotpepper?.url && el("a", { className: "hotpepper data", href: shop.hotpepper.url, target: "_blank", rel: "noopener noreferrer", textContent: "詳しく" })),
@@ -1969,6 +1987,7 @@ function buildParams() {
   if ($("budget").value) params.set("budget_max", $("budget").value);
   if ($("budget-min").value) params.set("budget_min", $("budget-min").value);
   if ($("party").value) params.set("party", $("party").value);
+  if ($("walk").value) params.set("walk_max", $("walk").value);
   return params;
 }
 
@@ -1982,10 +2001,10 @@ function summaryText(data, count) {
   return `${where}${genre}${count}店${via}${when}`;
 }
 
-// URL に残す検索の条件（q=キーワード・budget・party・genre・when・f=こだわり・sort）。既定のままの条件は書かない
+// URL に残す検索の条件（q=キーワード・budget・party・genre・walk・when・f=こだわり・sort）。既定のままの条件は書かない
 function searchUrlParams(keyword) {
   const u = new URLSearchParams({ q: keyword });
-  for (const id of ["budget", "party", "genre"]) if ($(id).value) u.set(id, $(id).value);
+  for (const id of ["budget", "party", "genre", "walk"]) if ($(id).value) u.set(id, $(id).value);
   if ($("budget-min").value) u.set("budget_min", $("budget-min").value);
   const when = $("when").value === "custom" ? $("when-custom").value : $("when").value;
   if (when) u.set("when", when);
@@ -1997,7 +2016,7 @@ function searchUrlParams(keyword) {
 // URL の条件を画面に戻す。選択肢にない値（古いリンク・書き換えられた URL）は無視する
 function restoreSearchConditions(qs) {
   const pick = (id, v) => { if (v && [...$(id).options].some((o) => o.value === v && !o.disabled)) $(id).value = v; };
-  for (const id of ["budget", "party", "genre", "sort"]) pick(id, qs.get(id));
+  for (const id of ["budget", "party", "genre", "walk", "sort"]) pick(id, qs.get(id));
   pick("budget-min", qs.get("budget_min"));
   fixBudgetRange();
   const when = qs.get("when") ?? "";
@@ -2053,6 +2072,8 @@ function moveWordsToConditions() {
     if (min) keys.push("budget_min");
     if (max) keys.push("budget_max");
   }
+  // 予算と同じく、打った言葉を優先する
+  if (r.walk && hasOption("walk", String(r.walk))) { $("walk").value = String(r.walk); keys.push("walk_max"); }
   $("keyword").value = r.keyword;
   typedKeyword = { typed, rest: r.keyword };
   readKeys = keys.map((key) => ({ key, value: conditionValue(key) }));
@@ -2139,7 +2160,7 @@ function setOptionsOpen(open) {
   $("toggle-options").setAttribute("aria-expanded", String(open));
 }
 function updateOptionsCount() {
-  const n = activeFilters.size + ["budget", "budget-min", "party", "when", "genre"].filter((id) => $(id).value).length;
+  const n = activeFilters.size + ["budget", "budget-min", "party", "when", "genre", "walk"].filter((id) => $(id).value).length;
   // 日時を指定したら「営業中」チップは「その時間に営業」
   const chip = [...$("filters").children].find((c) => c.dataset.key === OPEN_NOW);
   if (chip) chip.textContent = $("when").value ? "その時間に営業" : "営業中";
@@ -2330,6 +2351,7 @@ function fixBudgetRange(changed = "budget-min") {
 for (const id of ["budget", "budget-min"]) {
   $(id).addEventListener("change", () => { fixBudgetRange(id); updateOptionsCount(); if (hasQuery()) search(); });
 }
+$("walk").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("party").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("genre").addEventListener("change", () => { updateOptionsCount(); if (hasQuery()) search(); });
 $("radius").addEventListener("change", () => { if (anchor) search(); });

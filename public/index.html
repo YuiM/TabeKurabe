@@ -99,12 +99,21 @@
               <option value="50">50人〜</option>
             </select>
           </label>
+          <label>駅から
+            <select id="walk">
+              <option value="">指定なし</option>
+              <option value="3">徒歩3分まで</option>
+              <option value="5">徒歩5分まで</option>
+              <option value="10">徒歩10分まで</option>
+            </select>
+          </label>
           <label>並び順
             <select id="sort">
               <option value="recommend" selected>おすすめ順</option>
               <option value="rating" data-needs="google">Google評価が高い順</option>
               <option value="sources" data-needs="google">掲載サイトが多い順</option>
               <option value="distance" data-needs="location">近い順</option>
+              <option value="walk">駅から近い順</option>
               <option value="budget">予算が安い順</option>
               <option value="budget_desc">予算が高い順</option>
             </select>
@@ -231,6 +240,7 @@
       <button type="button" id="mylist-open-only" class="chip" aria-pressed="false">営業中だけ</button>
       <button type="button" id="mylist-share" class="chip">リンクで共有</button>
     </div>
+    <p id="mylist-newyear" class="newyear" hidden>年末年始は休みのお店があります。行く前に、お店に確かめてください。</p>
     <ul id="mylist-items" class="mylist-items"></ul>
     <div class="mylist-note">
       <p class="hint">マイリストはこの端末のブラウザにだけ保存されます。機種変更やほかの端末へ移すときは、書き出したファイルを読み込んでください。</p>
@@ -277,7 +287,7 @@
       <p class="hint">候補のお店をリンクで送り、みんなに「ここがいい」を投票してもらえます（30日間有効・登録不要）。</p>
       <label>タイトル <input id="share-name" maxlength="40" required placeholder="例：金曜の飲み会" autocomplete="off"></label>
       <fieldset class="date-options">
-        <legend>日程の候補（任意・5つまで）</legend>
+        <legend>日程の候補<span class="chunk">（任意・5つまで）</span></legend>
         <p class="hint">入れておくと、みんなが ○ △ × で都合を答えられます。</p>
         <div id="date-inputs"></div>
         <button type="button" id="add-date" class="chip">＋ 日程を追加</button>
