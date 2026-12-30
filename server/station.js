@@ -32,12 +32,15 @@ const tidy = (text) => String(text ?? "").slice(0, MAX_TEXT).normalize("NFKC").s
   .replace(/[【】「」『』≪≫《》<>\[\]⇒→]/g, " ")
   .replace(/\s+/g, " ");
 
-// 乗り物での分数（「博多駅(バス)10分」）。「徒歩」が付いていなければ「(地下鉄)」も乗り物とみなす
-const RIDE = /バス|(?<!下)車|タクシー|市電|モノレール/;
+// 乗り物での分数（「博多駅(バス)10分」）。「下車」「駐車場」は乗り物の分数ではない
+const RIDE = /バス|(?<![下駐電])車|タクシー/;
+// 「徒歩」が付いていなければ、これも乗り物とみなす（「博多駅(地下鉄)10分」。「(市電)徒歩3分」は読む）
+const TRAIN = /地下鉄|電車|市電|モノレール/;
 // 地下街の出口からの分数（「名古屋駅ユニモール10番出口より徒歩1分」）
 const MALL = /モール|地下街/;
-// 「すぐ」「直結」のあとに別の起点が続く（「駅すぐのバス停から徒歩10分」）。駅からの近さとは言い切れない
-const OTHER_START = /から|より/;
+// 「すぐ」「直結」のあとに別の起点が続く（「駅すぐのバス停から徒歩10分」）。駅からの近さとは言い切れない。
+// 「ランチは11時から」「2000円より」は起点ではないので、分数か「すぐ」が続くときだけ
+const OTHER_START = /(?:から|より)[^からより]{0,12}(?:\d\s*[分秒]|すぐ|スグ)/;
 // 駅の名前ではないもの（「2駅5分」「次の駅」「…の隣の駅」「最寄り駅」）
 const NOT_NAME = /^(?:で|あと)?\d|^の|^(?:次|隣|お隣|となり|最寄り?|数|同|ひと|ふた)$/;
 
@@ -59,7 +62,7 @@ function readOne(text) {
     const walk = after.match(WALK);
     const m = walk ?? after.match(BARE);
     if (m) {
-      if (RIDE.test(m[0]) || MALL.test(m[0]) || (!walk && /地下鉄|電車/.test(m[0]))) continue;
+      if (RIDE.test(m[0]) || MALL.test(m[0]) || (!walk && TRAIN.test(m[0]))) continue;
       const minutes = m[2] === "秒" ? 1 : Math.max(1, Number(m[1]));
       if (minutes <= MAX_WALK) out.push({ station, minutes, how: "walk" });
       continue;
