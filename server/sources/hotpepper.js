@@ -1,5 +1,7 @@
 // ホットペッパーグルメ サーチAPI（リクルートWebサービス）
 // https://webservice.recruit.co.jp/doc/hotpepper/reference.html
+import { stationWalk } from "../station.js";
+
 const ENDPOINT = "https://webservice.recruit.co.jp/hotpepper/gourmet/v1/";
 
 // 絞り込み条件（API のパラメータ名 → 画面表示名）
@@ -141,6 +143,7 @@ function toEntry(s) {
       budgetMin: BUDGET_MIN[s.budget?.code] ?? null,
       catch: s.catch || null,
       access: s.mobile_access || s.access || null,
+      walk: stationWalk(s.mobile_access, s.access), // 最寄り駅から徒歩何分か { station, minutes, label }。読めなければ null（B-069）
       open: s.open || null,
       close: s.close || null,
       capacity: Number(s.capacity) || null,

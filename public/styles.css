@@ -352,7 +352,7 @@ footer a { color: inherit; }
 .chip.similar { gap: 0; } /* 「近くの」と「似たお店」を続けて読ませる（B-025） */
 /* 受け取った人の「LINEでほかの人にも送る」は普通の札。文字が大きいときは折り返す（B-022） */
 #line-share { text-decoration: none; white-space: normal; }
-.facts .party, .facts .lunch-price { font-weight: 700; color: var(--accent); }
+.facts .party, .facts .lunch-price, .facts .walk { font-weight: 700; color: var(--accent); }
 a.route { color: var(--open); }
 .map-popup a.route { color: #15803d; }
 
@@ -530,6 +530,8 @@ a.route { color: var(--open); }
 .needs-who { display: flex; flex-wrap: wrap; gap: 0 .8em; }
 .needs-who span { min-width: 0; }
 .needs-count { font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+/* 言葉の途中で折り返さないかたまり（B-097） */
+.chunk { display: inline-block; }
 /* 投票を受け取った人への「やること」（B-007） */
 .poll-howto { margin: 0; padding: 8px 14px; background: var(--accent-soft); color: var(--text); font-size: .88rem; line-height: 1.6; border-bottom: 1px solid var(--line); }
 .poll-howto[hidden] { display: none; }

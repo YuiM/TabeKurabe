@@ -71,6 +71,7 @@ export function parseQuery(searchParams) {
     ids: (searchParams.get("ids") ?? "").split(",").filter(Boolean),
     budgetMax: num("budget_max"),
     budgetMin: num("budget_min"),
+    walkMax: num("walk_max"),
     openNow: searchParams.get("open_now") === "1",
     at: searchParams.get("at") || null, // この日時（日本時間）の営業状態で判定する。なければ今
     page: num("page") ?? 1,
@@ -83,6 +84,7 @@ export function parseQuery(searchParams) {
   if (q.budgetMax !== null && !(q.budgetMax >= 500 && q.budgetMax <= 100000)) return { error: "budget_max が不正です" };
   if (q.budgetMin !== null && !(q.budgetMin >= 500 && q.budgetMin <= 100000)) return { error: "budget_min が不正です" };
   if (q.budgetMin !== null && q.budgetMax !== null && q.budgetMin >= q.budgetMax) return { error: "budget_min は budget_max より小さくしてください" };
+  if (q.walkMax !== null && !(Number.isInteger(q.walkMax) && q.walkMax >= 1 && q.walkMax <= 60)) return { error: "walk_max が不正です" };
   if (q.filters.some((f) => !(f in FILTERS))) return { error: "filters が不正です" };
   if (q.genre !== null && !Object.hasOwn(GENRES, q.genre)) return { error: "genre が不正です" };
   if (q.ids.length > 20 || q.ids.some((id) => !SHOP_ID.test(id))) return { error: "ids が不正です" };
@@ -96,7 +98,7 @@ export function parseQuery(searchParams) {
 }
 
 // 条件を1つだけ外した検索の一覧（B-058）。key は画面で「何を外すか」を表す。
-// API の呼び出しが増えすぎないよう、外す候補は RELAX_MAX 個まで（キーワードの言葉・人数・ジャンル・予算・営業中を先に、こだわり条件は選んだ順）
+// API の呼び出しが増えすぎないよう、外す候補は RELAX_MAX 個まで（キーワードの言葉・人数・ジャンル・予算・駅からの分数・営業中を先に、こだわり条件は選んだ順）
 // words：外してよいキーワードの言葉（地名を除いたもの。「博多 ママ友」なら ["ママ友"]）。
 // 「ママ友」「同窓会」のような言葉は店の紹介文に無いと 0件になるので、外すと何店かも出す（B-066）
 export const RELAX_MAX = 8;
@@ -114,6 +116,7 @@ export function relaxVariants(q, words = []) {
   if (q.genre !== null) out.push({ key: "genre", query: { ...q, genre: null } });
   if (q.budgetMax !== null) out.push({ key: "budget_max", query: { ...q, budgetMax: null } });
   if (q.budgetMin !== null) out.push({ key: "budget_min", query: { ...q, budgetMin: null } });
+  if (q.walkMax != null) out.push({ key: "walk_max", query: { ...q, walkMax: null } });
   if (q.openNow) out.push({ key: "open_now", query: { ...q, openNow: false } });
   for (const f of q.filters) out.push({ key: `filter:${f}`, query: { ...q, filters: q.filters.filter((x) => x !== f) } });
   return out.slice(0, RELAX_MAX);
@@ -199,6 +202,8 @@ export function createApp({
     if (q.budgetMax) results = results.filter((r) => r.hotpepper?.budgetMax != null && r.hotpepper.budgetMax <= q.budgetMax);
     // 予算の下限：予算区分の下限がその金額を超える店だけ残す（「8,000円〜」なら 8,001円〜の区分。予算が不明な店は外す。B-006）
     if (q.budgetMin) results = results.filter((r) => r.hotpepper?.budgetMin != null && r.hotpepper.budgetMin > q.budgetMin);
+    // 駅から徒歩N分まで：店が書いた行き方の文から読んだ分数で絞る（読めない店は外す。B-069）
+    if (q.walkMax) results = results.filter((r) => r.hotpepper?.walk && r.hotpepper.walk.minutes <= q.walkMax);
     // 共有リンク（ids 指定）のときは、指定された順に並べる
     results = q.ids.length
       ? q.ids.map((id) => results.find((r) => r.id === id)).filter(Boolean)

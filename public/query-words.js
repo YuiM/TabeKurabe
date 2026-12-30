@@ -93,6 +93,23 @@ function budgetOf(raw) {
   return null;
 }
 
+// 駅からの近さの選択肢（index.html の #walk「徒歩N分まで」と同じ）
+export const WALK_STEPS = [3, 5, 10];
+const NEAR_STATION = 5; // 「駅近」「駅チカ」「駅前」とだけ打ったとき
+
+// 駅からの近さの言葉（B-069）。「天神 女子会 駅近」は、紹介文に「駅近」と書いた店だけになり 0店だった。
+// 「駅近」「駅チカ」「駅前」→ 徒歩5分まで、「徒歩3分以内」「駅から10分」→ その分数が入る選択肢。「天神駅近」は「天神駅」を残す。
+// 「札幌駅前」のように駅名の付いた「駅前」は地名なので読まない。「駅そば」は料理のこともあるので読まない
+function walkOf(word) {
+  if (word === "駅前") return { max: NEAR_STATION, rest: "" };
+  let m = word.match(/^(.*?)駅(?:近|近く|近い|の近く|チカ|ちか|から近い|に近い|すぐ)$/);
+  if (m) return { max: NEAR_STATION, rest: m[1] && `${m[1]}駅` };
+  m = word.match(/^(.*駅)?(?:から|より)?(徒歩)?(\d{1,2})分(?:以内|圏内|まで|以下|くらい|ぐらい|程度)?$/);
+  if (!m || !(m[1] || m[2]) || Number(m[3]) < 1) return null;
+  const max = WALK_STEPS.find((s) => s >= Number(m[3]));
+  return max ? { max, rest: m[1] && m[1] !== "駅" ? m[1] : "" } : null;
+}
+
 // 1語の後ろから、こだわり条件の言葉を取れるだけ取る（「ママ友ランチ」→ 残り「ママ友」・lunch）
 function peelFilters(word) {
   const found = [];
@@ -108,10 +125,10 @@ function peelFilters(word) {
 
 // keyword：入力された言葉。genre：いま選んでいるジャンル（選んでいればジャンルの言葉は読み替えない）
 // 戻り値：{ keyword（残りの言葉）, filters（足す条件）, party（人数・なければ null）, genre（なければ null）,
-//   budgetMin・budgetMax（予算の選択肢の値・なければ null）, words（読み替えた言葉） }
+//   budgetMin・budgetMax（予算の選択肢の値・なければ null）, walk（駅から徒歩何分まで・なければ null）, words（読み替えた言葉） }
 export function readQueryWords(keyword, { genre = "" } = {}) {
   const words = String(keyword ?? "").normalize("NFKC").split(/\s+/).filter(Boolean);
-  const out = { keyword: words.join(" "), filters: [], party: null, genre: null, budgetMin: null, budgetMax: null, words: [] };
+  const out = { keyword: words.join(" "), filters: [], party: null, genre: null, budgetMin: null, budgetMax: null, walk: null, words: [] };
   const keep = [];
   for (const word of words) {
     const party = partyOf(word);
@@ -119,8 +136,12 @@ export function readQueryWords(keyword, { genre = "" } = {}) {
     const budget = out.budgetMin === null && out.budgetMax === null ? budgetOf(word) : null;
     if (budget) { out.budgetMin = budget.min; out.budgetMax = budget.max; out.words.push(word); continue; }
     if (!genre && !out.genre && Object.hasOwn(GENRE_WORDS, word)) { out.genre = GENRE_WORDS[word]; out.words.push(word); continue; }
-    const { rest, found } = peelFilters(word);
-    if (!found.length) { keep.push(word); continue; }
+    const peeled = peelFilters(word);
+    const { found } = peeled;
+    let { rest } = peeled;
+    const walk = rest ? walkOf(rest) : null; // 「駅近ランチ」は両方。「駅近 徒歩3分」のように2つあれば短いほう
+    if (walk) { out.walk = Math.min(out.walk ?? walk.max, walk.max); out.words.push(walk.rest ? rest.slice(walk.rest.length - 1) : rest); rest = walk.rest; }
+    if (!found.length && !walk) { keep.push(word); continue; }
     for (const [w, f] of found) {
       if (!out.filters.includes(f)) out.filters.push(f);
       out.words.push(w);
@@ -154,7 +175,7 @@ export function wordsToRemember(keyword, typed, valueOf) {
   const r = readQueryWords(typed.typed);
   const same = r.keyword === keyword
     && r.filters.every((f) => valueOf(`filter:${f}`) === "on")
-    && [["party", r.party], ["genre", r.genre], ["budget_min", r.budgetMin], ["budget_max", r.budgetMax]]
+    && [["party", r.party], ["genre", r.genre], ["budget_min", r.budgetMin], ["budget_max", r.budgetMax], ["walk_max", r.walk]]
       .every(([key, v]) => v == null || valueOf(key) === String(v));
   return same ? typed.typed : keyword;
 }
