@@ -21,7 +21,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v58";
+const APP_VERSION = "tabekurabe-v59";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1078,8 +1078,9 @@ function renderVoter(poll) {
   // 幹事は「いまの結果」の中にしめきりと「しめきりを変える」があるので、上の行は回答数だけにする（2か所に出さない。B-062）
   const planShowsDeadline = poll.isOwner && poll.deadline && !$("poll-plan").hidden;
   const until = decision || planShowsDeadline ? "" : poll.deadline ? deadlineText(poll) : `ページは${new Date(poll.expiresAt).toLocaleDateString("ja-JP")}まで`;
-  // 文字を大きくしたとき「日程 0 / 人）」と折り返さないよう、かっこ・中点の前後でかたまりにする（B-097）
-  $("poll-info").replaceChildren(...[answered, until].filter(Boolean).join("・").split(/(?<=・)|(?=（)/).map((t) => el("span", { className: "chunk", textContent: t })));
+  // 文字を大きくしたとき「日程 0 / 人）」と折り返さないよう、かっこ・中点の前後でかたまりにする（B-097）。
+  // 後読み (?<= は使わない（古い iPhone の Safari では、app.js 全体が読み込めなくなる）
+  $("poll-info").replaceChildren(...[answered, until].filter(Boolean).join("・").match(/（?[^・（]+・?/g).map((t) => el("span", { className: "chunk", textContent: t })));
 }
 
 // つながらないとき、ブラウザの英語のエラー（Safari は「Load failed」）がそのまま画面に出ていた（B-079）

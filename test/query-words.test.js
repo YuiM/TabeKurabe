@@ -135,6 +135,9 @@ test("駅からの近さ：「駅近」「駅チカ」「駅前」「徒歩N分�
   assert.deepEqual(w("天神 駅から7分"), ["天神", 10]);
   assert.deepEqual(w("天神駅徒歩5分"), ["天神駅", 5]);
   assert.deepEqual(w("天神 徒歩５分"), ["天神", 5]);
+  // 2つあれば短いほう。どちらも言葉に残さない
+  assert.deepEqual(w("天神 駅近 徒歩3分"), ["天神", 3]);
+  assert.deepEqual(w("天神 徒歩10分 女子会 駅チカ"), ["天神 女子会", 5]);
   const both = readQueryWords("博多 駅近ランチ");
   assert.deepEqual([both.keyword, both.walk, both.filters], ["博多", 5, ["lunch"]]);
   // 読み替えないもの：地名・料理・分だけ・選択肢より遠い

@@ -139,8 +139,8 @@ export function readQueryWords(keyword, { genre = "" } = {}) {
     const peeled = peelFilters(word);
     const { found } = peeled;
     let { rest } = peeled;
-    const walk = out.walk === null && rest ? walkOf(rest) : null; // 「駅近ランチ」は両方
-    if (walk) { out.walk = walk.max; out.words.push(walk.rest ? rest.slice(walk.rest.length - 1) : rest); rest = walk.rest; }
+    const walk = rest ? walkOf(rest) : null; // 「駅近ランチ」は両方。「駅近 徒歩3分」のように2つあれば短いほう
+    if (walk) { out.walk = Math.min(out.walk ?? walk.max, walk.max); out.words.push(walk.rest ? rest.slice(walk.rest.length - 1) : rest); rest = walk.rest; }
     if (!found.length && !walk) { keep.push(word); continue; }
     for (const [w, f] of found) {
       if (!out.filters.includes(f)) out.filters.push(f);
