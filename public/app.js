@@ -5,6 +5,7 @@ import { parseMembers } from "./poll-members.js";
 import { NEED_GROUPS, needsText, summarizeNeeds, needsShopMessage } from "./poll-needs.js";
 import { pollStanding, canDecide, decisionFrom, tiePick, decideFirst } from "./poll-standing.js";
 import { canSuggest, suggestCenter, suggestParams, suggestList, shopsFailed } from "./poll-suggest.js";
+import { splitBill, splitWithDiff, smallerUnit, splitHeadcount, splitMessage } from "./split-bill.js";
 import { readQueryWords, dropWordFromTyped, readConditionsStillOn, wordsToRemember, typedFromRecent } from "./query-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +22,7 @@ const SOURCE_LABEL = { hotpepper: "ホットペッパー", google: "Google" };
 const MAX_SHORTLIST = 6;
 // 画面の版。public/sw.js の VERSION と同じにする（scripts/check.sh とテストで確かめる）。
 // サーバーの版と違えば、古い app.js が動いているので1回だけ読み直す（B-049）
-const APP_VERSION = "tabekurabe-v59";
+const APP_VERSION = "tabekurabe-v60";
 const OPEN_NOW = "open_now"; // 「営業中」はホットペッパーの条件ではなく、営業時間から判定する
 const narrow = window.matchMedia("(max-width: 700px)");
 
@@ -1462,35 +1463,46 @@ async function sendComment(ev) {
   }
 }
 
-// ---- 割り勘（この端末で計算するだけ。サーバーには送らない） ----
+// ---- 割り勘（この端末で計算するだけ。サーバーには送らない。計算は split-bill.js） ----
 const yen = (n) => `${n.toLocaleString("ja-JP")}円`;
+const SPLIT_FIELDS = ["split-total", "split-people", "split-unit", "split-more", "split-more-diff", "split-less", "split-less-diff"];
 let splitPoll = null;
+let splitFilled = ""; // こちらで入れた人数。幹事が直していなければ、開くたびに新しい人数にする
 
 function openSplit(poll) {
+  if (splitPoll?.id !== poll.id) { // 別の会の金額・人数を残さない
+    $("split-form").reset();
+    $("split-diff").open = false;
+    splitFilled = "";
+  }
   splitPoll = poll;
-  // 人数の目安：投票した人・決まった日に○△の人・ひとことの人（名前で数える）
-  const day = poll.schedule?.find((d) => d.date === poll.decidedDate);
-  const names = new Set([...poll.voters.map((v) => v.name), ...(day ? [...day.yes, ...day.maybe] : []), ...poll.comments.map((c) => c.name)]);
-  if (!$("split-people").value && names.size > 1) $("split-people").value = String(names.size);
+  if ($("split-people").value === splitFilled) $("split-people").value = splitFilled = String(splitHeadcount(poll) ?? "");
+  // お酒を控えている人の数は、幹事にだけ見える（B-098）。来ない人は数えない
+  const no = poll.schedule?.find((d) => d.date === poll.decidedDate)?.no ?? [];
+  const sober = (poll.needs ?? []).filter((n) => n.tags.includes("alcohol") && !no.includes(n.name)).length;
+  $("split-sober").hidden = !sober;
+  $("split-sober").textContent = sober ? `お酒が苦手・控えている人は${sober}人です（あなたにだけ見えます）` : "";
   renderSplit();
   $("split-dialog").showModal();
   $("split-title").focus();
 }
 
-// 1人あたり：単位で切り上げ（多く集まった分はおつり）と、幹事以外は単位でそろえて幹事が残りを払う、の2通り。
-// 幹事以外を切り上げる（幹事が少なく払う）か切り捨てる（幹事が多く払う）かは、幹事の額が1人分に近い方にする。
-// 切り捨てだけだと、20人・1,000円単位で「19人が 4,000円、幹事が 21,000円」のように幹事だけが何倍も払うことになる（B-041）
-function splitBill(total, people, unit) {
-  if (!(Number.isInteger(total) && total > 0 && Number.isInteger(people) && people >= 1 && [1, 100, 500, 1000].includes(unit))) return null;
-  const up = Math.ceil(total / people / unit) * unit;
-  const down = Math.floor(total / people / unit) * unit;
-  const less = total - up * (people - 1), more = total - down * (people - 1), avg = total / people;
-  const [each, organizer] = less > 0 && Math.abs(less - avg) <= Math.abs(more - avg) ? [up, less] : [down, more];
-  return { up, extra: up * people - total, each, organizer };
+function splitInputs() {
+  const num = (id) => ($(id).validity.badInput ? NaN : Number($(id).value));
+  const diff = (id) => ($(id).value === "free" ? null : Number($(id).value));
+  return {
+    total: num("split-total"), people: num("split-people"), unit: num("split-unit"),
+    more: { count: num("split-more"), diff: diff("split-more-diff") }, less: { count: num("split-less"), diff: diff("split-less-diff") },
+  };
 }
 
-function splitInputs() {
-  return { total: Number($("split-total").value), people: Number($("split-people").value), unit: Number($("split-unit").value) };
+// いまの入力の結果。差をつけていなければ全員同じ額の1行にする
+function splitResult({ total, people, unit, more, less }) {
+  if (more.count === 0 && less.count === 0) {
+    const r = splitBill(total, people, unit);
+    return r && { ...r, rows: [{ key: "normal", label: "ふつう", count: people, amount: r.up }] };
+  }
+  return splitWithDiff(total, people, unit, more, less);
 }
 
 // 決まったお店の予算（1人あたり）からお会計の目安を出す。ホットペッパーの予算は区分（4,001〜5,000円など）なので幅で出す（B-012）
@@ -1505,24 +1517,40 @@ function billEstimate(shop, people) {
 }
 
 function renderSplit() {
-  const { total, people, unit } = splitInputs();
-  const r = splitBill(total, people, unit);
-  $("split-copy").disabled = !r;
+  const input = splitInputs();
+  const { total, people, unit } = input;
+  const r = splitResult(input);
+  $("split-copy").disabled = !r?.rows;
   if (!r) {
     const estimate = !total && billEstimate(decisionText(splitPoll)?.chosen, people);
     $("split-result").replaceChildren(...[el("p", { textContent: people >= 1 && !total ? "お会計を入れてください" : "お会計と人数を入れてください" }), estimate && el("p", { className: "hint", textContent: estimate })].filter(Boolean));
     return;
   }
-  const lines = [el("p", {}, "1人 ", el("strong", { textContent: yen(r.up) }), r.extra ? `（${yen(r.extra)}多く集まります）` : "")];
-  if (people > 1 && r.extra && r.each > 0) lines.push(el("p", { className: "hint", textContent: `または 幹事以外の${people - 1}人が ${yen(r.each)}ずつ、幹事が ${yen(r.organizer)}` })); // 幹事が上乗せで払うと読まれないよう、誰がいくらかを書く（B-036）
-  $("split-result").replaceChildren(...lines);
+  if (r.error) return $("split-result").replaceChildren(el("p", { textContent: r.error }));
+  const same = "up" in r;
+  const lines = same
+    ? [el("p", {}, "1人 ", el("strong", { textContent: yen(r.up) }), r.extra ? `（${yen(r.extra)}多く集まります）` : "")]
+    : [el("ul", { className: "split-rows" }, r.rows.map((row) => el("li", {},
+      el("span", { textContent: `${row.label} ${row.count}人` }),
+      row.amount ? el("span", {}, "1人 ", el("strong", { textContent: yen(row.amount) })) : el("span", { textContent: "0円" })))),
+    r.extra > 0 && el("p", { className: "hint", textContent: `合わせて ${yen(total + r.extra)}（${yen(r.extra)}多く集まります）` })];
+  if (same && r.extra && r.each) lines.push(el("p", { className: "hint", textContent: `または 幹事以外の${people - 1}人が ${yen(r.each)}ずつ、幹事が ${yen(r.organizer)}` })); // 幹事が上乗せで払うと読まれないよう、誰がいくらかを書く（B-036）
+  else if (r.extra) {
+    const at = (u) => {
+      const x = splitResult({ ...input, unit: u });
+      return x?.rows ? { amount: Math.max(...x.rows.map((row) => row.amount)), extra: x.extra } : { amount: Infinity };
+    };
+    const small = smallerUnit(unit, (u) => at(u).amount);
+    if (small) lines.push(el("p", { className: "hint", textContent: `集める単位を${yen(small)}にすると、多く集まる分は${yen(at(small).extra)}になります` }));
+  }
+  $("split-result").replaceChildren(...lines.filter(Boolean));
 }
 
 async function copySplit() {
-  const { total, people, unit } = splitInputs();
-  const r = splitBill(total, people, unit);
-  if (!r) return;
-  const text = [`【${splitPoll?.title ?? "割り勘"}】`, `お会計 ${yen(total)}・${people}人`, `1人 ${yen(r.up)}`].join("\n");
+  const input = splitInputs();
+  const r = splitResult(input);
+  if (!r?.rows) return;
+  const text = splitMessage(splitPoll?.title, input.total, input.people, r.rows);
   try { await navigator.clipboard.writeText(text); toast("割り勘の結果をコピーしました"); } catch { toast(text); }
 }
 
@@ -2422,7 +2450,7 @@ $("to-comments").addEventListener("click", () => {
   $("comments").scrollIntoView({ behavior: "smooth", block: "end" });
   $("comment-text").focus({ preventScroll: true });
 });
-for (const id of ["split-total", "split-people", "split-unit"]) $(id).addEventListener("input", renderSplit);
+for (const id of SPLIT_FIELDS) $(id).addEventListener("input", renderSplit);
 $("split-copy").addEventListener("click", copySplit);
 $("open-mylist").addEventListener("click", openMylist);
 $("mylist-close").addEventListener("click", () => $("mylist").close());

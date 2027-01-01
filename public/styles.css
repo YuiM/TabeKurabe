@@ -450,6 +450,17 @@ a.route { color: var(--open); }
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--zig) 100%; }
 .split-result strong { font-size: 1.4rem; font-family: var(--mincho); }
 .split-result p { margin: 2px 0; }
+/* 多め・少なめ（B-099）。伝票では、左に「多め 3人」・右に1人の額を、品書きのように点線でそろえる */
+.split-diff { margin-top: 6px; }
+.split-diff summary { display: list-item; padding: 12px 0; font-size: .9rem; font-weight: 600; color: var(--accent); cursor: pointer; }
+.split-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr)); gap: 8px; }
+.split-diff .split-pair { margin-bottom: 10px; }
+.split-pair :is(input, select) { width: 100%; min-width: 0; }
+.split-rows { list-style: none; margin: 0; padding: 0; }
+.split-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; padding: 4px 0; }
+.split-rows li + li { border-top: 1px dotted var(--muted); }
+.split-rows span { white-space: nowrap; }
+.split-rows + .hint { margin-top: 8px; }
 
 /* マイリスト：評価・行った日・営業中だけ・書き出し／読み込み */
 .mylist-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 14px 0; }
