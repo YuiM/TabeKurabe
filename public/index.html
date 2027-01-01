@@ -310,20 +310,49 @@
   <dialog id="split-dialog" class="sheet" aria-labelledby="split-title">
     <form id="split-form" method="dialog">
       <h2 id="split-title" tabindex="-1">割り勘</h2>
-      <p class="hint">お会計と人数を入れると、1人あたりの金額を出します。</p>
       <div class="split-inputs">
         <label>お会計（円） <input id="split-total" type="number" inputmode="numeric" min="0" max="10000000" step="1" placeholder="例：38500"></label>
-        <label>人数 <input id="split-people" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="例：8"></label>
-        <label>集める単位
-          <select id="split-unit">
-            <option value="1">1円</option>
-            <option value="100" selected>100円</option>
-            <option value="500">500円</option>
-            <option value="1000">1,000円</option>
-          </select>
-        </label>
+        <div class="split-pair">
+          <label>人数 <input id="split-people" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="例：8"></label>
+          <label>集める単位
+            <select id="split-unit">
+              <option value="1">1円</option>
+              <option value="100" selected>100円</option>
+              <option value="500">500円</option>
+              <option value="1000">1,000円</option>
+            </select>
+          </label>
+        </div>
       </div>
-      <output id="split-result" class="split-result" for="split-total split-people split-unit" aria-live="polite"></output>
+      <details id="split-diff" class="split-diff">
+        <summary>多め・少なめをつける</summary>
+        <p class="hint">上司は多め、お酒を飲まない人は少なめ、主役は払わない、など。残りの人は「ふつう」です。</p>
+        <div class="split-pair">
+          <label>多めの人数 <input id="split-more" type="number" inputmode="numeric" min="0" max="200" step="1" placeholder="0"></label>
+          <label>ふつうの人より
+            <select id="split-more-diff">
+              <option value="1000" selected>＋1,000円</option>
+              <option value="2000">＋2,000円</option>
+              <option value="3000">＋3,000円</option>
+              <option value="5000">＋5,000円</option>
+              <option value="10000">＋10,000円</option>
+            </select>
+          </label>
+        </div>
+        <div class="split-pair">
+          <label>少なめの人数 <input id="split-less" type="number" inputmode="numeric" min="0" max="200" step="1" placeholder="0"></label>
+          <label>ふつうの人より
+            <select id="split-less-diff">
+              <option value="1000" selected>−1,000円</option>
+              <option value="2000">−2,000円</option>
+              <option value="3000">−3,000円</option>
+              <option value="free">払わない</option>
+            </select>
+          </label>
+        </div>
+        <p id="split-sober" class="hint" hidden></p>
+      </details>
+      <output id="split-result" class="split-result" for="split-total split-people split-unit split-more split-more-diff split-less split-less-diff" aria-live="polite"></output>
       <div class="row end">
         <button type="button" id="split-copy" class="chip">結果をコピー</button>
         <button type="submit" class="primary">閉じる</button>
